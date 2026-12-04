@@ -1,0 +1,50 @@
+/** Types shared by the Electron main process, the preload bridge and the renderer. */
+
+export type FileKind = 'song' | 'guitarpro' | 'midi' | 'pdf' | 'soundfont' | 'audio' | 'any';
+
+export interface OpenedFile {
+  path: string;
+  name: string;
+  data: Uint8Array;
+}
+
+export interface SaveRequest {
+  /** Existing path to overwrite; null asks the user with a save dialog. */
+  path: string | null;
+  kind: FileKind;
+  suggestedName?: string;
+  data: Uint8Array | string;
+}
+
+export interface PdfOptions {
+  landscape?: boolean;
+  pageSize?: 'A4' | 'Letter';
+}
+
+/** Commands sent from the native menu to the renderer. */
+export type MenuCommand = string;
+
+export interface CTabBridge {
+  platform: string;
+  openFile(kind: FileKind): Promise<OpenedFile | null>;
+  readFile(path: string): Promise<OpenedFile | null>;
+  saveFile(req: SaveRequest): Promise<string | null>;
+  printToPdf(options: PdfOptions, suggestedName: string): Promise<string | null>;
+  print(): Promise<boolean>;
+  setDirty(dirty: boolean, title: string): void;
+  closeNow(): void;
+  writeAutosave(json: string | null): Promise<void>;
+  readAutosave(): Promise<string | null>;
+  getRecentFiles(): Promise<string[]>;
+  addRecentFile(path: string): Promise<void>;
+  getSettings(): Promise<Record<string, unknown>>;
+  setSettings(settings: Record<string, unknown>): Promise<void>;
+  onMenu(cb: (cmd: MenuCommand, arg?: unknown) => void): () => void;
+  pathForFile(file: File): string;
+}
+
+declare global {
+  interface Window {
+    ctab: CTabBridge;
+  }
+}

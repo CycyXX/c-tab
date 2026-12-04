@@ -1,0 +1,155 @@
+/**
+ * The C-Tab song model. This is the single source of truth: it is what gets saved
+ * (.ctab is this structure as JSON), what undo/redo patches, and what the alphaTab
+ * bridge converts for rendering and playback.
+ *
+ * Conventions
+ * - Strings are indexed from 0 = the highest-pitched string (top line of the tab).
+ * - Track.tuning lists MIDI pitches in the same order (highest string first).
+ * - Every Track has exactly one Bar per MasterBar.
+ * - A beat without notes is a rest. A voice without beats is an empty bar.
+ */
+
+export type DurationValue = 1 | 2 | 4 | 8 | 16 | 32 | 64;
+
+export type SlideIn = 'below' | 'above';
+export type SlideOut = 'shift' | 'legato' | 'down' | 'up';
+export type HarmonicKind = 'natural' | 'artificial' | 'pinch' | 'tap' | 'semi' | 'feedback';
+export type BendKind = 'bend' | 'bendRelease' | 'release' | 'prebend' | 'prebendBend' | 'prebendRelease' | 'hold';
+export type Dynamic = 'ppp' | 'pp' | 'p' | 'mp' | 'mf' | 'f' | 'ff' | 'fff';
+
+export interface BendPoint {
+  /** Position 0..60 across the note's duration. */
+  offset: number;
+  /** Pitch in quarter tones (4 = a whole tone, "full" bend). */
+  value: number;
+}
+
+export interface Bend {
+  kind: BendKind;
+  points: BendPoint[];
+}
+
+export interface Note {
+  /** String index (0 = highest). On drum tracks: the drum lane (Track.tuning holds the drum ids). */
+  string: number;
+  /** Fret number. Always 0 on drum tracks. */
+  fret: number;
+  tie?: boolean;
+  /** Hammer-on / pull-off to the next note on the same string. */
+  hammer?: boolean;
+  slideIn?: SlideIn;
+  slideOut?: SlideOut;
+  bend?: Bend;
+  vibrato?: 'slight' | 'wide';
+  harmonic?: HarmonicKind;
+  dead?: boolean;
+  ghost?: boolean;
+  accent?: 'normal' | 'heavy';
+  staccato?: boolean;
+  palmMute?: boolean;
+  letRing?: boolean;
+  /** Left-hand tap. */
+  tap?: boolean;
+  /** Trill to this fret. */
+  trill?: number;
+}
+
+export interface Beat {
+  duration: DurationValue;
+  dots?: 0 | 1 | 2;
+  /** Tuplet as [notes, inSpaceOf], e.g. [3, 2] for a triplet. */
+  tuplet?: [number, number];
+  notes: Note[];
+  text?: string;
+  chord?: string;
+  dynamics?: Dynamic;
+  strum?: 'up' | 'down';
+  pick?: 'up' | 'down';
+  /** Right-hand technique on the whole beat. */
+  technique?: 'tap' | 'slap' | 'pop';
+  tremolo?: 8 | 16 | 32;
+  fadeIn?: boolean;
+}
+
+export interface Voice {
+  beats: Beat[];
+}
+
+export interface Bar {
+  /** voices[0] always exists; voices[1] is optional second voice. */
+  voices: Voice[];
+}
+
+export interface MasterBar {
+  num: number;
+  den: number;
+  /** Key signature: -7 (7 flats) .. 7 (7 sharps). */
+  key: number;
+  minor?: boolean;
+  /** Tempo change (BPM, quarter note) at the start of this bar. */
+  tempo?: number;
+  repeatStart?: boolean;
+  /** Total number of plays when this bar ends a repeat (2 = play twice). 0/undefined = no repeat. */
+  repeatEnd?: number;
+  /** Alternate ending numbers this bar belongs to, e.g. [1] or [2, 3]. */
+  endings?: number[];
+  section?: string;
+  tripletFeel?: '8th' | '16th';
+  doubleBar?: boolean;
+}
+
+export type TrackKind = 'guitar' | 'bass' | 'drums';
+export type StaffView = 'both' | 'tab' | 'score';
+
+export interface Track {
+  id: string;
+  name: string;
+  kind: TrackKind;
+  /** MIDI pitches, highest string first. Drum tracks use one entry per drum lane. */
+  tuning: number[];
+  tuningName?: string;
+  capo: number;
+  /** General MIDI program (ignored for drums). */
+  program: number;
+  /** 0..1 */
+  volume: number;
+  /** -1 (left) .. 1 (right) */
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  color: string;
+  view: StaffView;
+  bars: Bar[];
+}
+
+export interface SongMeta {
+  title: string;
+  subtitle: string;
+  artist: string;
+  album: string;
+  music: string;
+  words: string;
+  tabber: string;
+  copyright: string;
+  notes: string;
+}
+
+export interface ReferenceAudio {
+  path: string;
+  /** Position in the audio (ms) where bar 1 starts. */
+  offsetMs: number;
+  /** 0..1 */
+  volume: number;
+}
+
+export interface Song {
+  format: 'ctab';
+  version: 1;
+  meta: SongMeta;
+  /** Initial tempo, BPM. */
+  tempo: number;
+  masterBars: MasterBar[];
+  tracks: Track[];
+  reference?: ReferenceAudio;
+}

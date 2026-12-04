@@ -1,0 +1,806 @@
+/**
+ * Editor commands: everything the keyboard, menus, toolbar and mouse can do to the song.
+ */
+import type { Draft } from 'immer';
+import { barTicks, beatTicks, longer, shorter, voiceFill } from '../model/durations';
+import { emptyBar, newTrack, type NewTrackOptions } from '../model/factory';
+import { MAX_FRET, placePitches } from '../model/pitch';
+import type { Beat, Dynamic, DurationValue, MasterBar, Note, Song, SongMeta, StaffView, Track, Voice } from '../model/types';
+import {
+  deleteMasterBars,
+  fillWithRests,
+  insertMasterBars,
+  noteOnString,
+  putNote,
+  reflowVoice,
+  voiceOf,
+} from './ops';
+import { forEachBeatInRange, selectionRange, type Range } from './selection';
+import { clampCursor, edit, getState, setState, type Cursor } from './store';
+
+// ---------------------------------------------------------------------------------------
+// Helpers
+
+const s = getState;
+
+function cursorBeats(song: Song, c: Cursor): Beat[] {
+  return song.tracks[c.track].bars[c.bar].voices[c.voice]?.beats ?? [];
+}
+
+function cursorBeat(song: Song, c: Cursor): Beat | undefined {
+  return cursorBeats(song, c)[c.beat];
+}
+
+function status(msg: string) {
+  setState({ status: msg });
+}
+
+function isDrums(song: Song, track: number) {
+  return song.tracks[track].kind === 'drums';
+}
+
+/** Runs fn on the selected beats (all selected tracks), or on the beat under the cursor. */
+function forTargetBeats(song: Draft<Song>, c: Cursor, r: Range | null, fn: (beat: Draft<Beat>, track: number) => void) {
+  if (r) {
+    for (let t = r.track0; t <= r.track1; t++) forEachBeatInRange(song as Song, r, t, (b) => fn(b as Draft<Beat>, t));
+    return;
+  }
+  const beat = cursorBeat(song as Song, c);
+  if (beat) fn(beat as Draft<Beat>, c.track);
+}
+
+/** Notes targeted by note effects: all notes in the selection, or the note under the cursor. */
+function targetNotes(song: Draft<Song>, c: Cursor, r: Range | null): Draft<Note>[] {
+  const out: Draft<Note>[] = [];
+  if (r) {
+    forTargetBeats(song, c, r, (b) => out.push(...b.notes));
+    return out;
+  }
+  const beat = cursorBeat(song as Song, c);
+  const n = beat && noteOnString(beat, c.string);
+  if (n) out.push(n as Draft<Note>);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------
+// Navigation
+
+export function setCursor(c: Partial<Cursor>, extend = false) {
+  const st = s();
+  const next = clampCursor(st.song, { ...st.cursor, ...c });
+  setState({ cursor: next, anchor: extend ? (st.anchor ?? st.cursor) : null });
+}
+
+function canUseSlot(song: Song, c: Cursor): boolean {
+  const beats = cursorBeats(song, c);
+  if (beats.length === 0) return true;
+  const v = song.tracks[c.track].bars[c.bar].voices[c.voice];
+  return voiceFill(v, song.masterBars[c.bar]) === 'under';
+}
+
+export function moveBeat(dir: 1 | -1, extend = false) {
+  const st = s();
+  const { song } = st;
+  const c = { ...st.cursor };
+  const beats = cursorBeats(song, c);
+  if (dir === 1) {
+    if (c.beat < beats.length - 1) c.beat++;
+    else if (c.beat === beats.length - 1 && canUseSlot(song, c) && !extend) c.beat = beats.length;
+    else if (c.bar < song.masterBars.length - 1) {
+      c.bar++;
+      c.beat = 0;
+    } else if (!extend && beats.length > 0) {
+      // Past the end of the song: grow it, like Guitar Pro.
+      edit('Append bar', (d) => {
+        insertMasterBars(d, d.masterBars.length);
+        return { ...c, bar: c.bar + 1, beat: 0 };
+      });
+      return;
+    }
+  } else {
+    if (c.beat > 0) c.beat--;
+    else if (c.bar > 0) {
+      c.bar--;
+      const prev = cursorBeats(song, c);
+      c.beat = Math.max(0, prev.length - 1);
+    }
+  }
+  setCursor(c, extend);
+}
+
+export function moveString(dir: 1 | -1, extend = false) {
+  const st = s();
+  const n = st.song.tracks[st.cursor.track].tuning.length;
+  const string = (st.cursor.string + dir + n) % n;
+  setCursor({ string }, extend);
+}
+
+export function moveBar(dir: 1 | -1, extend = false) {
+  const st = s();
+  const bar = Math.max(0, Math.min(st.song.masterBars.length - 1, st.cursor.bar + dir));
+  setCursor({ bar, beat: 0 }, extend);
+}
+
+export function moveToBarEdge(end: boolean, extend = false) {
+  const st = s();
+  const beats = cursorBeats(st.song, st.cursor);
+  setCursor({ beat: end ? Math.max(0, beats.length - 1) : 0 }, extend);
+}
+
+export function moveToSongEdge(end: boolean, extend = false) {
+  const st = s();
+  setCursor({ bar: end ? st.song.masterBars.length - 1 : 0, beat: 0 }, extend);
+}
+
+export function switchTrack(dir: 1 | -1) {
+  const st = s();
+  const track = Math.max(0, Math.min(st.song.tracks.length - 1, st.cursor.track + dir));
+  setCursor({ track });
+}
+
+export function selectTrack(track: number) {
+  setCursor({ track });
+}
+
+export function toggleVoice() {
+  const st = s();
+  setCursor({ voice: st.cursor.voice === 0 ? 1 : 0, beat: 0 });
+  status(`Voice ${s().cursor.voice + 1}`);
+}
+
+export function selectAll() {
+  const st = s();
+  const lastBar = st.song.masterBars.length - 1;
+  const beats = st.song.tracks[st.cursor.track].bars[lastBar].voices[st.cursor.voice]?.beats.length ?? 0;
+  setState({
+    anchor: { ...st.cursor, bar: 0, beat: 0 },
+    cursor: { ...st.cursor, bar: lastBar, beat: Math.max(0, beats - 1) },
+  });
+}
+
+export function clearSelection() {
+  setState({ anchor: null });
+}
+
+// ---------------------------------------------------------------------------------------
+// Note entry
+
+let lastDigit: { key: string; time: number; value: number } | null = null;
+
+/** Types a fret digit at the cursor. Two digits typed quickly form a two-digit fret. */
+export function typeDigit(digit: number) {
+  const st = s();
+  const c = st.cursor;
+  const key = `${c.track}:${c.bar}:${c.voice}:${c.beat}:${c.string}`;
+  const now = performance.now();
+  let fret = digit;
+  if (lastDigit && lastDigit.key === key && now - lastDigit.time < 700) {
+    const combined = lastDigit.value * 10 + digit;
+    if (combined <= MAX_FRET) fret = combined;
+  }
+  lastDigit = { key, time: now, value: fret };
+  if (isDrums(st.song, c.track)) fret = 0;
+  // Both digits of a two-digit fret are one undo step (same merge key within 700 ms).
+  setFret(fret, `digit:${key}`);
+}
+
+export function setFret(fret: number, mergeKey?: string) {
+  const { input } = s();
+  edit(
+    'Enter note',
+    (song, c) => {
+      const v = voiceOf(song as Song, c.track, c.bar, c.voice);
+      if (c.beat >= v.beats.length) {
+        v.beats.push({
+          duration: input.duration,
+          dots: input.dots || undefined,
+          tuplet: input.tuplet,
+          notes: [{ string: c.string, fret }],
+        } as Beat);
+        c.beat = v.beats.length - 1;
+        reflowVoice(song as Song, c.track, c.voice, c.bar);
+      } else {
+        putNote(v.beats[c.beat], { string: c.string, fret });
+      }
+      return c;
+    },
+    { mergeKey: mergeKey ?? `fret:${Math.random()}` },
+  );
+}
+
+/** Removes the note under the cursor, or the selected beats' notes. */
+export function deleteNotes() {
+  const st = s();
+  const r = selectionRange(st);
+  if (r) {
+    deleteSelection();
+    return;
+  }
+  edit('Delete note', (song, c) => {
+    const beat = cursorBeat(song as Song, c);
+    if (!beat) return;
+    const i = beat.notes.findIndex((n) => n.string === c.string);
+    if (i >= 0) beat.notes.splice(i, 1);
+    else if (beat.notes.length === 0) {
+      // Deleting on a rest removes the rest.
+      cursorBeats(song as Song, c).splice(c.beat, 1);
+    }
+  });
+}
+
+/** Removes the selected beats (whole bars are emptied). */
+export function deleteSelection() {
+  const st = s();
+  const r = selectionRange(st);
+  if (!r) return;
+  edit('Delete selection', (song, c) => {
+    for (let t = r.track0; t <= r.track1; t++) {
+      for (let b = r.end.bar; b >= r.start.bar; b--) {
+        const v = voiceOf(song as Song, t, b, r.voice);
+        const from = b === r.start.bar ? r.start.beat : 0;
+        const to = b === r.end.bar ? Math.min(r.end.beat, v.beats.length - 1) : v.beats.length - 1;
+        if (to >= from) v.beats.splice(from, to - from + 1);
+      }
+    }
+    return { ...c, bar: r.start.bar, beat: r.start.beat, track: r.track0 };
+  });
+}
+
+export function deleteBeat() {
+  if (selectionRange(s())) {
+    deleteSelection();
+    return;
+  }
+  edit('Delete beat', (song, c) => {
+    const beats = cursorBeats(song as Song, c);
+    if (c.beat < beats.length) beats.splice(c.beat, 1);
+  });
+}
+
+export function insertBeat() {
+  const { input } = s();
+  edit('Insert beat', (song, c) => {
+    const v = voiceOf(song as Song, c.track, c.bar, c.voice);
+    v.beats.splice(Math.min(c.beat, v.beats.length), 0, {
+      duration: input.duration,
+      dots: input.dots || undefined,
+      tuplet: input.tuplet,
+      notes: [],
+    } as Beat);
+    reflowVoice(song as Song, c.track, c.voice, c.bar);
+  });
+}
+
+export function toggleRest() {
+  const { input } = s();
+  edit('Rest', (song, c) => {
+    const v = voiceOf(song as Song, c.track, c.bar, c.voice);
+    if (c.beat >= v.beats.length) {
+      v.beats.push({ duration: input.duration, dots: input.dots || undefined, tuplet: input.tuplet, notes: [] } as Beat);
+      c.beat = v.beats.length - 1;
+      reflowVoice(song as Song, c.track, c.voice, c.bar);
+      // Move on so rests can be typed in a row.
+      const beats = v.beats.length;
+      if (voiceFill(v as Voice, (song as Song).masterBars[c.bar]) === 'under') c.beat = beats;
+      return c;
+    }
+    v.beats[c.beat].notes = [];
+  });
+}
+
+export function fillBarWithRests() {
+  edit('Fill with rests', (song, c) => {
+    fillWithRests(song as Song, c.track, c.bar, c.voice);
+  });
+}
+
+// ---------------------------------------------------------------------------------------
+// Durations
+
+function applyToBeats(label: string, fn: (b: Draft<Beat>) => void) {
+  const st = s();
+  const r = selectionRange(st);
+  edit(
+    label,
+    (song, c) => {
+      const touched = new Set<string>();
+      forTargetBeats(song, c, r, (b, t) => {
+        fn(b);
+        touched.add(String(t));
+      });
+      // Push overflow into the next bars.
+      const startBar = r ? r.start.bar : c.bar;
+      for (const t of touched) reflowVoice(song as Song, Number(t), c.voice, startBar);
+      return c;
+    },
+    { keepSelection: true },
+  );
+}
+
+export function setDuration(d: DurationValue) {
+  setState({ input: { ...s().input, duration: d } });
+  if (s().anchor || cursorBeat(s().song, s().cursor)) applyToBeats('Duration', (b) => void (b.duration = d));
+}
+
+export function durationLonger() {
+  const st = s();
+  const b = cursorBeat(st.song, st.cursor);
+  setDuration(longer(b?.duration ?? st.input.duration));
+}
+
+export function durationShorter() {
+  const st = s();
+  const b = cursorBeat(st.song, st.cursor);
+  setDuration(shorter(b?.duration ?? st.input.duration));
+}
+
+export function toggleDot() {
+  const st = s();
+  const b = cursorBeat(st.song, st.cursor);
+  const dots = ((b ? b.dots ?? 0 : st.input.dots) === 1 ? 0 : 1) as 0 | 1;
+  setState({ input: { ...st.input, dots } });
+  if (st.anchor || b) applyToBeats('Dot', (x) => void (dots ? (x.dots = 1) : delete x.dots));
+}
+
+export function setTuplet(t: [number, number] | undefined) {
+  const st = s();
+  setState({ input: { ...st.input, tuplet: t } });
+  if (st.anchor || cursorBeat(st.song, st.cursor))
+    applyToBeats(t ? `Tuplet ${t[0]}:${t[1]}` : 'No tuplet', (x) => void (t ? (x.tuplet = [t[0], t[1]]) : delete x.tuplet));
+}
+
+export function toggleTriplet() {
+  const st = s();
+  const b = cursorBeat(st.song, st.cursor);
+  const has = b ? !!b.tuplet : !!st.input.tuplet;
+  setTuplet(has ? undefined : [3, 2]);
+}
+
+// ---------------------------------------------------------------------------------------
+// Note effects
+
+type NoteFlag = 'tie' | 'hammer' | 'dead' | 'ghost' | 'staccato' | 'palmMute' | 'letRing' | 'tap';
+
+const FLAG_LABELS: Record<NoteFlag, string> = {
+  tie: 'Tie',
+  hammer: 'Hammer-on / pull-off',
+  dead: 'Dead note',
+  ghost: 'Ghost note',
+  staccato: 'Staccato',
+  palmMute: 'Palm mute',
+  letRing: 'Let ring',
+  tap: 'Tap',
+};
+
+export function toggleNoteFlag(flag: NoteFlag) {
+  const st = s();
+  const r = selectionRange(st);
+  // Palm mute and let ring apply to the whole beat when no selection, like Guitar Pro.
+  const wholeBeat = !r && (flag === 'palmMute' || flag === 'letRing');
+  const ok = edit(
+    FLAG_LABELS[flag],
+    (song, c) => {
+      const notes = wholeBeat ? (cursorBeat(song as Song, c)?.notes ?? []) : targetNotes(song, c, r);
+      if (!notes.length) return;
+      const on = !notes.every((n) => n[flag]);
+      for (const n of notes) {
+        if (on) n[flag] = true;
+        else delete n[flag];
+        if (flag === 'tie' && on) {
+          // A tied note repeats the fret of the previous note on the string.
+          const prev = previousNoteOnString(song as Song, c);
+          if (prev) n.fret = prev.fret;
+        }
+      }
+    },
+    { keepSelection: true },
+  );
+  if (!ok) status('No note under the cursor');
+}
+
+function previousNoteOnString(song: Song, c: Cursor): Note | undefined {
+  let bar = c.bar;
+  let beat = c.beat - 1;
+  while (bar >= 0) {
+    const beats = song.tracks[c.track].bars[bar].voices[c.voice]?.beats ?? [];
+    if (beat < 0) beat = beats.length - 1;
+    for (; beat >= 0; beat--) {
+      const n = beats[beat] && noteOnString(beats[beat], c.string);
+      if (n) return n;
+    }
+    bar--;
+    beat = -1;
+  }
+  return undefined;
+}
+
+function setNoteProp<K extends keyof Note>(label: string, key: K, value: Note[K] | undefined, toggle = true) {
+  const st = s();
+  const r = selectionRange(st);
+  const ok = edit(
+    label,
+    (song, c) => {
+      const notes = targetNotes(song, c, r);
+      if (!notes.length) return;
+      const allSame = notes.every((n) => n[key] === value);
+      for (const n of notes) {
+        if ((toggle && allSame) || value === undefined) delete n[key];
+        else (n as Note)[key] = value as Note[K];
+      }
+    },
+    { keepSelection: true },
+  );
+  if (!ok) status('No note under the cursor');
+}
+
+export const toggleVibrato = () => setNoteProp('Vibrato', 'vibrato', 'slight');
+export const toggleWideVibrato = () => setNoteProp('Wide vibrato', 'vibrato', 'wide');
+export const toggleAccent = () => setNoteProp('Accent', 'accent', 'normal');
+export const toggleHeavyAccent = () => setNoteProp('Heavy accent', 'accent', 'heavy');
+export const toggleHarmonic = (kind: Note['harmonic'] = 'natural') => setNoteProp('Harmonic', 'harmonic', kind);
+export const setSlideOut = (v: Note['slideOut']) => setNoteProp('Slide', 'slideOut', v);
+export const setSlideIn = (v: Note['slideIn']) => setNoteProp('Slide in', 'slideIn', v);
+export const setBend = (b: Note['bend']) => setNoteProp('Bend', 'bend', b, false);
+export const setTrill = (fret: number | undefined) => setNoteProp('Trill', 'trill', fret, false);
+
+/** S cycles: none -> shift slide -> legato slide -> slide out down -> none. */
+export function cycleSlide() {
+  const st = s();
+  const n = cursorBeat(st.song, st.cursor)?.notes.find((x) => x.string === st.cursor.string);
+  const order: (Note['slideOut'] | undefined)[] = [undefined, 'shift', 'legato', 'down', 'up'];
+  const next = order[(order.indexOf(n?.slideOut) + 1) % order.length];
+  setNoteProp('Slide', 'slideOut', next, false);
+}
+
+// ---------------------------------------------------------------------------------------
+// Beat properties
+
+function setBeatProp<K extends keyof Beat>(label: string, key: K, value: Beat[K] | undefined, toggle = true) {
+  const st = s();
+  const r = selectionRange(st);
+  edit(
+    label,
+    (song, c) => {
+      const beats: Draft<Beat>[] = [];
+      forTargetBeats(song, c, r, (b) => beats.push(b));
+      const allSame = beats.every((b) => b[key] === value);
+      for (const b of beats) {
+        if ((toggle && allSame) || value === undefined || value === '') delete b[key];
+        else (b as Beat)[key] = value as Beat[K];
+      }
+    },
+    { keepSelection: true },
+  );
+}
+
+export const setBeatText = (t: string) => setBeatProp('Text', 'text', t, false);
+export const setChordName = (t: string) => setBeatProp('Chord', 'chord', t, false);
+export const setDynamics = (d: Dynamic | undefined) => setBeatProp('Dynamics', 'dynamics', d, false);
+export const toggleStrum = (dir: 'up' | 'down') => setBeatProp('Strum', 'strum', dir);
+export const togglePick = (dir: 'up' | 'down') => setBeatProp('Pick stroke', 'pick', dir);
+export const toggleBeatTechnique = (t: Beat['technique']) => setBeatProp('Technique', 'technique', t);
+export const toggleTremolo = (v: Beat['tremolo']) => setBeatProp('Tremolo picking', 'tremolo', v);
+export const toggleFadeIn = () => setBeatProp('Volume swell', 'fadeIn', true);
+
+// ---------------------------------------------------------------------------------------
+// Pitch
+
+/** Moves the note under the cursor to the neighbouring string, keeping its pitch. */
+export function moveNoteString(dir: 1 | -1) {
+  const st = s();
+  if (isDrums(st.song, st.cursor.track)) return;
+  let moved = false;
+  edit('Move to other string', (song, c) => {
+    const track = song.tracks[c.track];
+    const beat = cursorBeat(song as Song, c);
+    const n = beat && noteOnString(beat, c.string);
+    const target = c.string + dir;
+    if (!beat || !n || target < 0 || target >= track.tuning.length) return;
+    if (noteOnString(beat, target)) return;
+    const pitch = track.tuning[c.string] + n.fret;
+    const fret = pitch - track.tuning[target];
+    if (fret < 0 || fret > MAX_FRET) return;
+    n.string = target;
+    n.fret = fret;
+    beat.notes.sort((a, b) => a.string - b.string);
+    moved = true;
+    return { ...c, string: target };
+  });
+  if (!moved) status('The note does not fit on that string');
+}
+
+export function transpose(semitones: number) {
+  const st = s();
+  const r = selectionRange(st);
+  let failed = 0;
+  edit(
+    semitones > 0 ? 'Transpose up' : 'Transpose down',
+    (song, c) => {
+      const beats: { beat: Draft<Beat>; track: Track }[] = [];
+      if (r) forTargetBeats(song, c, r, (b, t) => beats.push({ beat: b, track: song.tracks[t] as Track }));
+      else {
+        const b = cursorBeat(song as Song, c);
+        if (b) beats.push({ beat: b as Draft<Beat>, track: song.tracks[c.track] as Track });
+      }
+      for (const { beat, track } of beats) {
+        if (track.kind === 'drums') continue;
+        const only = r ? null : c.string;
+        const notes = beat.notes.filter((n) => only === null || n.string === only);
+        for (const n of notes) {
+          const fret = n.fret + semitones;
+          if (fret >= 0 && fret <= MAX_FRET) {
+            n.fret = fret;
+            continue;
+          }
+          // Move to another string if the fret goes out of range.
+          const pitch = track.tuning[n.string] + n.fret + semitones;
+          const others = beat.notes.filter((o) => o !== n).map((o) => o.string);
+          const free = track.tuning.map((_, i) => i).filter((i) => !others.includes(i));
+          const placed = placePitches(free.map((i) => track.tuning[i]), [pitch], [], n.fret)[0];
+          if (placed) {
+            n.string = free[placed.string];
+            n.fret = placed.fret;
+          } else failed++;
+        }
+        beat.notes.sort((a, b) => a.string - b.string);
+      }
+    },
+    { keepSelection: true },
+  );
+  if (failed) status(`${failed} note(s) could not be transposed`);
+}
+
+// ---------------------------------------------------------------------------------------
+// Bars
+
+export function insertBarBefore() {
+  edit('Insert bar', (song, c) => {
+    insertMasterBars(song as Song, c.bar, 1, song.masterBars[c.bar] as MasterBar);
+    return { ...c, beat: 0 };
+  });
+}
+
+export function appendBar() {
+  edit('Append bar', (song, c) => {
+    insertMasterBars(song as Song, song.masterBars.length);
+    return { ...c, bar: song.masterBars.length - 1, beat: 0 };
+  });
+}
+
+export function deleteBars() {
+  const st = s();
+  const r = selectionRange(st);
+  const from = r ? r.start.bar : st.cursor.bar;
+  const to = r ? r.end.bar : st.cursor.bar;
+  edit(to > from ? `Delete ${to - from + 1} bars` : 'Delete bar', (song, c) => {
+    deleteMasterBars(song as Song, from, to - from + 1);
+    return { ...c, bar: Math.min(from, song.masterBars.length - 1), beat: 0 };
+  });
+}
+
+/** Clears the bars (all tracks) in the selection or at the cursor without removing them. */
+export function clearBars() {
+  const st = s();
+  const r = selectionRange(st);
+  const from = r ? r.start.bar : st.cursor.bar;
+  const to = r ? r.end.bar : st.cursor.bar;
+  edit('Clear bars', (song) => {
+    for (const t of song.tracks) for (let b = from; b <= to; b++) t.bars[b] = emptyBar();
+  });
+}
+
+/**
+ * Patches master bars from..to inside an edit. Empty values (undefined, '', false, [], 0
+ * for repeatEnd) remove the property. Time and key signature changes carry forward until
+ * the next bar that already had a different signature.
+ */
+function patchMasterBars(song: Draft<Song>, before: Song, patch: Partial<MasterBar>, from: number, to: number) {
+  for (let b = from; b <= to; b++) {
+    const mb = song.masterBars[b];
+    for (const [k, v] of Object.entries(patch) as [keyof MasterBar, unknown][]) {
+      const empty = v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && v.length === 0);
+      if (empty || (k === 'repeatEnd' && Number(v) < 2)) delete mb[k];
+      else (mb as Record<string, unknown>)[k] = v;
+    }
+  }
+  const old = before.masterBars[from];
+  if (patch.num !== undefined || patch.den !== undefined) {
+    for (let b = to + 1; b < song.masterBars.length; b++) {
+      const prevOld = before.masterBars[b];
+      if (prevOld.num !== old.num || prevOld.den !== old.den) break;
+      if (patch.num !== undefined) song.masterBars[b].num = patch.num;
+      if (patch.den !== undefined) song.masterBars[b].den = patch.den;
+    }
+  }
+  if (patch.key !== undefined || patch.minor !== undefined) {
+    for (let b = to + 1; b < song.masterBars.length; b++) {
+      const prevOld = before.masterBars[b];
+      if (prevOld.key !== old.key || !!prevOld.minor !== !!old.minor) break;
+      song.masterBars[b].key = song.masterBars[from].key;
+      if (song.masterBars[from].minor) song.masterBars[b].minor = true;
+      else delete song.masterBars[b].minor;
+    }
+  }
+}
+
+export function updateMasterBars(label: string, patch: Partial<MasterBar>, fromBar?: number, toBar?: number) {
+  const st = s();
+  const r = selectionRange(st);
+  const from = fromBar ?? (r ? r.start.bar : st.cursor.bar);
+  const to = toBar ?? (r ? r.end.bar : st.cursor.bar);
+  edit(label, (song) => patchMasterBars(song, st.song, patch, from, to), { keepSelection: true });
+}
+
+export interface BarProperties {
+  from: number;
+  to: number;
+  /** Applied to every bar of the range. */
+  all: Partial<MasterBar>;
+  /** Applied to the first bar (repeat start, endings, section, tempo). */
+  first: Partial<MasterBar>;
+  /** Applied to the last bar (repeat end, double bar). */
+  last: Partial<MasterBar>;
+  songTempo?: number;
+}
+
+/** The bar dialog's changes as a single undo step. */
+export function setBarProperties(p: BarProperties) {
+  const st = s();
+  edit(
+    'Bar properties',
+    (song) => {
+      patchMasterBars(song, st.song, p.all, p.from, p.to);
+      patchMasterBars(song, st.song, p.first, p.from, p.from);
+      patchMasterBars(song, st.song, p.last, p.to, p.to);
+      if (p.songTempo && p.songTempo > 0) song.tempo = p.songTempo;
+    },
+    { keepSelection: true },
+  );
+}
+
+export function toggleRepeatStart() {
+  const st = s();
+  const r = selectionRange(st);
+  const bar = r ? r.start.bar : st.cursor.bar;
+  updateMasterBars('Repeat start', { repeatStart: !st.song.masterBars[bar].repeatStart }, bar, bar);
+}
+
+export function toggleRepeatEnd() {
+  const st = s();
+  const r = selectionRange(st);
+  const bar = r ? r.end.bar : st.cursor.bar;
+  const has = (st.song.masterBars[bar].repeatEnd ?? 0) > 1;
+  updateMasterBars('Repeat end', { repeatEnd: has ? 0 : 2 }, bar, bar);
+}
+
+export function toggleDoubleBar() {
+  const st = s();
+  updateMasterBars('Double bar', { doubleBar: !st.song.masterBars[st.cursor.bar].doubleBar });
+}
+
+export function setSection(name: string) {
+  const st = s();
+  updateMasterBars('Section', { section: name.trim() || undefined }, st.cursor.bar, st.cursor.bar);
+}
+
+// ---------------------------------------------------------------------------------------
+// Tracks
+
+export function addTrack(opts: NewTrackOptions) {
+  edit('Add track', (song, c) => {
+    song.tracks.push(newTrack(opts, song.masterBars.length, song.tracks.length));
+    return { ...c, track: song.tracks.length - 1, beat: 0, string: 0 };
+  });
+}
+
+export function deleteTrack(index: number) {
+  const st = s();
+  if (st.song.tracks.length <= 1) {
+    status('A song needs at least one track');
+    return;
+  }
+  edit('Delete track', (song, c) => {
+    song.tracks.splice(index, 1);
+    return { ...c, track: Math.min(c.track, song.tracks.length - 1) };
+  });
+}
+
+export function duplicateTrack(index: number) {
+  edit('Duplicate track', (song, c) => {
+    const copy = JSON.parse(JSON.stringify(song.tracks[index])) as Track;
+    copy.id = `${copy.id}-copy${Date.now().toString(36)}`;
+    copy.name = `${copy.name} (copy)`;
+    song.tracks.splice(index + 1, 0, copy);
+    return { ...c, track: index + 1 };
+  });
+}
+
+export function moveTrack(index: number, dir: 1 | -1) {
+  const to = index + dir;
+  if (to < 0 || to >= s().song.tracks.length) return;
+  edit('Move track', (song, c) => {
+    const [t] = song.tracks.splice(index, 1);
+    song.tracks.splice(to, 0, t);
+    return { ...c, track: c.track === index ? to : c.track === to ? index : c.track };
+  });
+}
+
+export type TrackPatch = Partial<Pick<Track, 'name' | 'program' | 'volume' | 'pan' | 'mute' | 'solo' | 'color' | 'view' | 'capo'>>;
+
+export function updateTrack(index: number, patch: TrackPatch, label = 'Track settings', mergeKey?: string) {
+  edit(
+    label,
+    (song) => {
+      Object.assign(song.tracks[index], patch);
+    },
+    { mergeKey, mergeMs: 1500, keepSelection: true },
+  );
+}
+
+/**
+ * Changes a track's tuning (and possibly string count). With keepPitches, every note is
+ * re-fretted to sound the same; notes that cannot be placed are reported.
+ */
+export function retuneTrack(index: number, tuning: number[], tuningName: string | undefined, keepPitches: boolean) {
+  let lost = 0;
+  edit('Change tuning', (song, c) => {
+    const track = song.tracks[index];
+    const old = [...track.tuning];
+    track.tuning = [...tuning];
+    if (tuningName) track.tuningName = tuningName;
+    else delete track.tuningName;
+    for (const bar of track.bars)
+      for (const v of bar.voices)
+        for (const beat of v.beats) {
+          if (keepPitches) {
+            const pitches = beat.notes.map((n) => old[n.string] + n.fret);
+            const placed = placePitches(
+              tuning,
+              pitches,
+              beat.notes.map((n) => (n.string < tuning.length ? n.string : undefined)),
+            );
+            const kept: Note[] = [];
+            beat.notes.forEach((n, i) => {
+              const p = placed[i];
+              if (p) kept.push({ ...(n as Note), string: p.string, fret: p.fret });
+              else lost++;
+            });
+            beat.notes = kept.sort((a, b) => a.string - b.string);
+          } else {
+            const before = beat.notes.length;
+            beat.notes = beat.notes.filter((n) => n.string < tuning.length);
+            lost += before - beat.notes.length;
+          }
+        }
+    return { ...c, string: Math.min(c.string, tuning.length - 1) };
+  });
+  if (lost) status(`${lost} note(s) could not be kept with the new tuning and were removed`);
+}
+
+/** Applies a staff view to all tracks (drums keep notation). */
+export function setStaffView(view: StaffView) {
+  edit('Staff view', (song) => {
+    for (const t of song.tracks) t.view = t.kind === 'drums' ? 'score' : view;
+  });
+}
+
+// ---------------------------------------------------------------------------------------
+// Song
+
+export function updateMeta(meta: Partial<SongMeta>, tempo?: number) {
+  edit('Song properties', (song) => {
+    Object.assign(song.meta, meta);
+    if (tempo && tempo > 0) song.tempo = tempo;
+  });
+}
+
+/** Total length of a voice compared with its bar, used by the status bar. */
+export function barStatus(song: Song, c: Cursor): string {
+  const mb = song.masterBars[c.bar];
+  const v = song.tracks[c.track].bars[c.bar].voices[c.voice];
+  if (!v) return '';
+  const have = v.beats.reduce((a, b) => a + beatTicks(b), 0);
+  const want = barTicks(mb);
+  if (have === want || v.beats.length === 0) return '';
+  return have < want ? 'Bar incomplete' : 'Bar too long';
+}

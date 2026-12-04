@@ -1,0 +1,249 @@
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, Menu } from 'electron';
+import { promises as fs, existsSync, readFileSync } from 'node:fs';
+import { basename, dirname, join, normalize, extname } from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import type { FileKind, OpenedFile, PdfOptions, SaveRequest } from '../shared/ipc';
+import { buildMenu } from './menu';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+// Audio may start from keyboard shortcuts without an extra click.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+// A privileged custom scheme so workers, worklets and fetch() of the SoundFont work in the
+// packaged app (they are restricted on file://).
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  },
+]);
+
+const FILTERS: Record<FileKind, Electron.FileFilter[]> = {
+  song: [{ name: 'C-Tab Song', extensions: ['ctab'] }],
+  guitarpro: [{ name: 'Guitar Pro', extensions: ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'gtp'] }],
+  midi: [{ name: 'MIDI', extensions: ['mid', 'midi'] }],
+  pdf: [{ name: 'PDF', extensions: ['pdf'] }],
+  soundfont: [{ name: 'SoundFont', extensions: ['sf2', 'sf3'] }],
+  audio: [{ name: 'Audio', extensions: ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac'] }],
+  any: [{ name: 'All Files', extensions: ['*'] }],
+};
+
+const userData = () => app.getPath('userData');
+const settingsPath = () => join(userData(), 'settings.json');
+const autosavePath = () => join(userData(), 'autosave.ctab');
+
+let win: BrowserWindow | null = null;
+let dirty = false;
+let allowClose = false;
+
+function readSettings(): Record<string, unknown> {
+  try {
+    return JSON.parse(readFileSync(settingsPath(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+async function writeSettings(s: Record<string, unknown>) {
+  await fs.mkdir(userData(), { recursive: true });
+  await fs.writeFile(settingsPath(), JSON.stringify(s, null, 2), 'utf8');
+}
+
+function recentFiles(): string[] {
+  const r = readSettings().recentFiles;
+  return Array.isArray(r) ? (r as string[]).filter((p) => existsSync(p)) : [];
+}
+
+function refreshMenu() {
+  if (win) Menu.setApplicationMenu(buildMenu(win, recentFiles()));
+}
+
+async function readOpened(path: string): Promise<OpenedFile> {
+  const buf = await fs.readFile(path);
+  return { path, name: basename(path), data: new Uint8Array(buf) };
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'C-Tab',
+    backgroundColor: '#1e1f24',
+    show: false,
+    webPreferences: {
+      preload: join(here, '../preload/index.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+    },
+  });
+  refreshMenu();
+  win.once('ready-to-show', () => win?.show());
+
+  win.on('close', (e) => {
+    if (allowClose || !dirty) return;
+    e.preventDefault();
+    const choice = dialog.showMessageBoxSync(win!, {
+      type: 'question',
+      buttons: ['Save', "Don't Save", 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      message: 'Save changes to the song before closing?',
+    });
+    if (choice === 0) win!.webContents.send('menu', 'file.saveAndClose');
+    else if (choice === 1) {
+      allowClose = true;
+      void fs.rm(autosavePath(), { force: true }).finally(() => win?.close());
+    }
+  });
+
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
+  else void win.loadURL('app://ctab/index.html');
+
+  setupAutomation(win);
+}
+
+/** Development helper: run a script in the renderer and/or take a screenshot, then quit. */
+function setupAutomation(w: BrowserWindow) {
+  const evalFile = process.env.CTAB_EVAL;
+  const shot = process.env.CTAB_SCREENSHOT;
+  if (!evalFile && !shot) return;
+  w.webContents.setBackgroundThrottling(false);
+  w.webContents.on('console-message', (e) => {
+    if (e.level === 'warning' || e.level === 'error') console.log(`[renderer ${e.level}] ${e.message}`);
+  });
+  w.webContents.once('did-finish-load', async () => {
+    await new Promise((r) => setTimeout(r, Number(process.env.CTAB_DELAY ?? 2500)));
+    try {
+      if (evalFile) {
+        const result = await w.webContents.executeJavaScript(readFileSync(evalFile, 'utf8'), true);
+        if (result !== undefined) console.log('[CTAB_EVAL]', typeof result === 'string' ? result : JSON.stringify(result));
+      }
+      if (shot) {
+        w.webContents.invalidate();
+        await new Promise((r) => setTimeout(r, 1200));
+        const img = await w.webContents.capturePage();
+        await fs.writeFile(shot, img.toPNG());
+        console.log('[CTAB_SCREENSHOT]', shot);
+      }
+    } catch (err) {
+      console.error('[CTAB_EVAL error]', err);
+    }
+    if (process.env.CTAB_KEEP_OPEN !== '1') {
+      allowClose = true;
+      app.quit();
+    }
+  });
+}
+
+function registerIpc() {
+  ipcMain.handle('file:open', async (_e, kind: FileKind) => {
+    const r = await dialog.showOpenDialog(win!, {
+      properties: ['openFile'],
+      filters: [...FILTERS[kind], ...FILTERS.any],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return readOpened(r.filePaths[0]);
+  });
+
+  ipcMain.handle('file:read', async (_e, path: string) => {
+    try {
+      return await readOpened(path);
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('file:save', async (_e, req: SaveRequest) => {
+    let path = req.path;
+    if (!path) {
+      const r = await dialog.showSaveDialog(win!, {
+        defaultPath: req.suggestedName,
+        filters: FILTERS[req.kind],
+      });
+      if (r.canceled || !r.filePath) return null;
+      path = r.filePath;
+      const want = FILTERS[req.kind][0]?.extensions[0];
+      if (want && want !== '*' && !extname(path)) path += '.' + want;
+    }
+    const data = typeof req.data === 'string' ? req.data : Buffer.from(req.data);
+    // Write to a temporary file first so a crash never leaves a half-written song.
+    const tmp = path + '.tmp';
+    await fs.writeFile(tmp, data);
+    await fs.rename(tmp, path);
+    return path;
+  });
+
+  ipcMain.handle('file:pdf', async (_e, options: PdfOptions, suggestedName: string) => {
+    const r = await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: FILTERS.pdf });
+    if (r.canceled || !r.filePath) return null;
+    const pdf = await win!.webContents.printToPDF({
+      landscape: options.landscape ?? false,
+      pageSize: options.pageSize ?? 'A4',
+      printBackground: true,
+      margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
+    });
+    await fs.writeFile(r.filePath, pdf);
+    return r.filePath;
+  });
+
+  ipcMain.handle(
+    'file:print',
+    () => new Promise<boolean>((resolve) => win!.webContents.print({ printBackground: true }, (ok) => resolve(ok))),
+  );
+
+  ipcMain.on('app:dirty', (_e, d: boolean, title: string) => {
+    dirty = d;
+    win?.setTitle(title);
+  });
+
+  ipcMain.on('app:close-now', () => {
+    allowClose = true;
+    void fs.rm(autosavePath(), { force: true }).finally(() => win?.close());
+  });
+
+  ipcMain.handle('autosave:write', async (_e, json: string | null) => {
+    if (json === null) await fs.rm(autosavePath(), { force: true });
+    else {
+      await fs.mkdir(userData(), { recursive: true });
+      await fs.writeFile(autosavePath(), json, 'utf8');
+    }
+  });
+
+  ipcMain.handle('autosave:read', async () => {
+    try {
+      return await fs.readFile(autosavePath(), 'utf8');
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle('recent:get', () => recentFiles());
+  ipcMain.handle('recent:add', async (_e, path: string) => {
+    const s = readSettings();
+    const list = [path, ...recentFiles().filter((p) => p !== path)].slice(0, 10);
+    await writeSettings({ ...s, recentFiles: list });
+    refreshMenu();
+  });
+
+  ipcMain.handle('settings:get', () => readSettings().app ?? {});
+  ipcMain.handle('settings:set', async (_e, appSettings: Record<string, unknown>) => {
+    await writeSettings({ ...readSettings(), app: appSettings });
+  });
+}
+
+app.whenReady().then(() => {
+  const root = normalize(join(here, '../renderer'));
+  protocol.handle('app', (req) => {
+    const { pathname } = new URL(req.url);
+    const file = normalize(join(root, decodeURIComponent(pathname)));
+    if (!file.startsWith(root)) return new Response('Forbidden', { status: 403 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+  registerIpc();
+  createWindow();
+});
+
+app.on('window-all-closed', () => app.quit());

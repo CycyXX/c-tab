@@ -1,0 +1,582 @@
+import { useState } from 'react';
+import * as cmd from '../../editor/commands';
+import { edit, getState, setState, useEditor } from '../../editor/store';
+import { BINDINGS } from '../../app/keymap';
+import { COMMANDS } from '../../app/registry';
+import { fileNew, recover } from '../../app/files';
+import { printScore } from '../../app/print';
+import { runtime } from '../../app/runtime';
+import type { NewTrackOptions } from '../../model/factory';
+import type { Bend, BendKind, Dynamic, SongMeta } from '../../model/types';
+import { Dialog, Field, closeDialog } from './Dialog';
+
+// ------------------------------------------------------------------------------ New song
+
+const TEMPLATES: { name: string; tracks: NewTrackOptions[] }[] = [
+  { name: 'Guitar (6-string)', tracks: [{ kind: 'guitar', strings: 6 }] },
+  { name: 'Guitar (7-string)', tracks: [{ kind: 'guitar', strings: 7 }] },
+  { name: 'Guitar (8-string)', tracks: [{ kind: 'guitar', strings: 8 }] },
+  { name: 'Bass (4-string)', tracks: [{ kind: 'bass', strings: 4 }] },
+  { name: 'Bass (5-string)', tracks: [{ kind: 'bass', strings: 5 }] },
+  { name: 'Guitar + Bass', tracks: [{ kind: 'guitar', strings: 6 }, { kind: 'bass', strings: 4 }] },
+  {
+    name: 'Band: 2 Guitars + Bass + Drums',
+    tracks: [
+      { kind: 'guitar', strings: 6, name: 'Guitar 1' },
+      { kind: 'guitar', strings: 6, name: 'Guitar 2' },
+      { kind: 'bass', strings: 4 },
+      { kind: 'drums' },
+    ],
+  },
+  {
+    name: 'Metal: 2× 7-string + 5-string Bass + Drums',
+    tracks: [
+      { kind: 'guitar', strings: 7, name: 'Guitar 1' },
+      { kind: 'guitar', strings: 7, name: 'Guitar 2' },
+      { kind: 'bass', strings: 5 },
+      { kind: 'drums' },
+    ],
+  },
+];
+
+export function NewSongDialog() {
+  const [template, setTemplate] = useState(0);
+  const [title, setTitle] = useState('');
+  const [artist, setArtist] = useState('');
+  const [tempo, setTempo] = useState(120);
+  const [num, setNum] = useState(4);
+  const [den, setDen] = useState(4);
+  return (
+    <Dialog
+      title="New Song"
+      okLabel="Create"
+      onOk={() => {
+        if (!fileNew(TEMPLATES[template].tracks)) return;
+        edit('Song setup', (song) => {
+          song.meta.title = title.trim() || 'Untitled';
+          song.meta.artist = artist.trim();
+          song.tempo = tempo;
+          for (const mb of song.masterBars) {
+            mb.num = num;
+            mb.den = den;
+          }
+        });
+        // Creating a song is not an undoable edit.
+        setState({ undoStack: [], savedChangeId: 0 });
+      }}
+    >
+      <div className="template-list">
+        {TEMPLATES.map((t, i) => (
+          <button key={t.name} className={`template ${i === template ? 'active' : ''}`} onClick={() => setTemplate(i)}>
+            {t.name}
+          </button>
+        ))}
+      </div>
+      <div className="form-grid">
+        <Field label="Title">
+          <input value={title} placeholder="Untitled" onChange={(e) => setTitle(e.target.value)} data-autofocus />
+        </Field>
+        <Field label="Artist">
+          <input value={artist} onChange={(e) => setArtist(e.target.value)} />
+        </Field>
+        <Field label="Tempo">
+          <span className="inline">
+            <input type="number" min={20} max={400} value={tempo} onChange={(e) => setTempo(Number(e.target.value))} /> BPM
+          </span>
+        </Field>
+        <Field label="Time signature">
+          <span className="inline">
+            <input type="number" min={1} max={32} value={num} onChange={(e) => setNum(Number(e.target.value))} /> /
+            <select value={den} onChange={(e) => setDen(Number(e.target.value))}>
+              {[2, 4, 8, 16].map((d) => (
+                <option key={d}>{d}</option>
+              ))}
+            </select>
+          </span>
+        </Field>
+      </div>
+      <p className="hint">You can add tracks and change tunings later (Track menu, F7).</p>
+    </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------------------ Song properties
+
+const META_FIELDS: [keyof SongMeta, string][] = [
+  ['title', 'Title'],
+  ['subtitle', 'Subtitle'],
+  ['artist', 'Artist'],
+  ['album', 'Album'],
+  ['music', 'Music by'],
+  ['words', 'Words by'],
+  ['tabber', 'Tab by'],
+  ['copyright', 'Copyright'],
+];
+
+export function SongDialog() {
+  const song = getState().song;
+  const [meta, setMeta] = useState<SongMeta>({ ...song.meta });
+  const [tempo, setTempo] = useState(song.tempo);
+  return (
+    <Dialog title="Song Properties" onOk={() => cmd.updateMeta(meta, tempo)} wide>
+      <div className="form-grid">
+        {META_FIELDS.map(([k, label], i) => (
+          <Field key={k} label={label}>
+            <input value={meta[k]} onChange={(e) => setMeta({ ...meta, [k]: e.target.value })} data-autofocus={i === 0 || undefined} />
+          </Field>
+        ))}
+        <Field label="Tempo">
+          <span className="inline">
+            <input type="number" min={20} max={400} value={tempo} onChange={(e) => setTempo(Number(e.target.value))} /> BPM
+          </span>
+        </Field>
+        <Field label="Notes">
+          <textarea rows={3} value={meta.notes} onChange={(e) => setMeta({ ...meta, notes: e.target.value })} />
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------------------ Bend
+
+const BEND_PRESETS: { name: string; kind: BendKind; points: (v: number) => Bend['points'] }[] = [
+  { name: 'Bend', kind: 'bend', points: (v) => [{ offset: 0, value: 0 }, { offset: 30, value: v }, { offset: 60, value: v }] },
+  {
+    name: 'Bend & release',
+    kind: 'bendRelease',
+    points: (v) => [{ offset: 0, value: 0 }, { offset: 20, value: v }, { offset: 40, value: v }, { offset: 60, value: 0 }],
+  },
+  { name: 'Pre-bend', kind: 'prebend', points: (v) => [{ offset: 0, value: v }, { offset: 60, value: v }] },
+  {
+    name: 'Pre-bend & release',
+    kind: 'prebendRelease',
+    points: (v) => [{ offset: 0, value: v }, { offset: 30, value: v }, { offset: 60, value: 0 }],
+  },
+  { name: 'Release', kind: 'release', points: (v) => [{ offset: 0, value: v }, { offset: 30, value: 0 }, { offset: 60, value: 0 }] },
+  { name: 'Hold', kind: 'hold', points: (v) => [{ offset: 0, value: v }, { offset: 60, value: v }] },
+];
+
+const BEND_AMOUNTS = [
+  { v: 1, name: '¼ (quarter tone)' },
+  { v: 2, name: '½ (half step)' },
+  { v: 4, name: 'Full (whole step)' },
+  { v: 6, name: '1½ steps' },
+  { v: 8, name: '2 steps' },
+];
+
+export function BendDialog() {
+  const st = getState();
+  const note = st.song.tracks[st.cursor.track].bars[st.cursor.bar].voices[st.cursor.voice]?.beats[st.cursor.beat]?.notes.find(
+    (n) => n.string === st.cursor.string,
+  );
+  const existingMax = note?.bend ? Math.max(...note.bend.points.map((p) => p.value)) : 4;
+  const [preset, setPreset] = useState(Math.max(0, BEND_PRESETS.findIndex((p) => p.kind === note?.bend?.kind)));
+  const [amount, setAmount] = useState(existingMax || 4);
+  if (!note && !st.anchor) {
+    return (
+      <Dialog title="Bend">
+        <p>Put the cursor on a note first.</p>
+      </Dialog>
+    );
+  }
+  const p = BEND_PRESETS[preset];
+  const points = p.points(amount);
+  return (
+    <Dialog
+      title="Bend"
+      onOk={() => cmd.setBend({ kind: p.kind, points })}
+      footer={
+        <button
+          onClick={() => {
+            cmd.setBend(undefined);
+            closeDialog();
+          }}
+        >
+          Remove bend
+        </button>
+      }
+    >
+      <div className="template-list">
+        {BEND_PRESETS.map((b, i) => (
+          <button key={b.name} className={`template ${i === preset ? 'active' : ''}`} onClick={() => setPreset(i)}>
+            {b.name}
+          </button>
+        ))}
+      </div>
+      <Field label="Amount">
+        <select value={amount} onChange={(e) => setAmount(Number(e.target.value))}>
+          {BEND_AMOUNTS.map((a) => (
+            <option key={a.v} value={a.v}>
+              {a.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <svg className="bend-preview" viewBox="-4 -4 128 64">
+        {[0, 1, 2, 3].map((i) => (
+          <line key={i} x1={0} x2={120} y1={56 - i * 14} y2={56 - i * 14} className="grid" />
+        ))}
+        <polyline points={points.map((q) => `${q.offset * 2},${56 - q.value * 7}`).join(' ')} />
+      </svg>
+    </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------------------ Text / chord / section
+
+export function TextDialog({ field }: { field: 'text' | 'chord' | 'section' }) {
+  const st = getState();
+  const beat = st.song.tracks[st.cursor.track].bars[st.cursor.bar].voices[st.cursor.voice]?.beats[st.cursor.beat];
+  const initial =
+    field === 'section' ? (st.song.masterBars[st.cursor.bar].section ?? '') : field === 'chord' ? (beat?.chord ?? '') : (beat?.text ?? '');
+  const [value, setValue] = useState(initial);
+  const title = field === 'section' ? `Section marker at bar ${st.cursor.bar + 1}` : field === 'chord' ? 'Chord name' : 'Text';
+  if (field !== 'section' && !beat && !st.anchor) {
+    return (
+      <Dialog title={title}>
+        <p>Put the cursor on a beat first.</p>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog
+      title={title}
+      onOk={() => {
+        if (field === 'section') cmd.setSection(value);
+        else if (field === 'chord') cmd.setChordName(value.trim());
+        else cmd.setBeatText(value);
+      }}
+    >
+      <input
+        className="wide-input"
+        value={value}
+        list={field === 'section' ? 'section-suggest' : undefined}
+        placeholder={field === 'chord' ? 'e.g. Em7, D5, Cadd9' : field === 'section' ? 'e.g. Chorus' : ''}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      {field === 'section' && (
+        <datalist id="section-suggest">
+          {['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Solo', 'Breakdown', 'Outro'].map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+      )}
+      <p className="hint">Leave empty to remove.</p>
+    </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------------------ Dynamics / tuplets
+
+const DYNAMICS: Dynamic[] = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'];
+
+export function DynamicsDialog() {
+  return (
+    <Dialog title="Dynamics">
+      <div className="template-list">
+        {DYNAMICS.map((d) => (
+          <button
+            key={d}
+            className="template dyn"
+            onClick={() => {
+              cmd.setDynamics(d);
+              closeDialog();
+            }}
+          >
+            {d}
+          </button>
+        ))}
+        <button
+          className="template"
+          onClick={() => {
+            cmd.setDynamics(undefined);
+            closeDialog();
+          }}
+        >
+          none
+        </button>
+      </div>
+      <p className="hint">Dynamics affect playback volume from this beat on.</p>
+    </Dialog>
+  );
+}
+
+const TUPLETS: { t: [number, number] | undefined; name: string }[] = [
+  { t: undefined, name: 'None' },
+  { t: [3, 2], name: 'Triplet (3:2)' },
+  { t: [5, 4], name: 'Quintuplet (5:4)' },
+  { t: [6, 4], name: 'Sextuplet (6:4)' },
+  { t: [7, 4], name: 'Septuplet (7:4)' },
+  { t: [9, 8], name: 'Nonuplet (9:8)' },
+  { t: [2, 3], name: 'Duplet (2:3)' },
+];
+
+export function TupletDialog() {
+  return (
+    <Dialog title="Tuplet">
+      <div className="template-list">
+        {TUPLETS.map((x) => (
+          <button
+            key={x.name}
+            className="template"
+            onClick={() => {
+              cmd.setTuplet(x.t);
+              closeDialog();
+            }}
+          >
+            {x.name}
+          </button>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------------------ Shortcuts
+
+export function ShortcutsDialog() {
+  const groups = new Map<string, { label: string; keys: string[] }[]>();
+  const seen = new Map<string, { label: string; keys: string[] }>();
+  for (const b of BINDINGS) {
+    const c = COMMANDS[b.command];
+    if (!c) continue;
+    const id = b.command === 'note.digit' ? 'digit' : `${b.command}:${b.command === 'note.duration' ? 'd' : String(b.arg ?? '')}`;
+    let entry = seen.get(id);
+    if (!entry) {
+      let label = c.label;
+      if (b.command === 'note.duration') label = 'Duration: whole, half, quarter, 8th, 16th, 32nd, 64th';
+      if (b.command === 'view.staff') label = `Staff view: ${b.arg}`;
+      if (b.command === 'view.layout') label = `Layout: ${b.arg}`;
+      entry = { label, keys: [] };
+      seen.set(id, entry);
+      const list = groups.get(c.group) ?? [];
+      list.push(entry);
+      groups.set(c.group, list);
+    }
+    const k = b.command === 'note.digit' ? '0–9' : b.command === 'note.duration' ? 'Ctrl+1…7' : b.keys;
+    if (!entry.keys.includes(k)) entry.keys.push(k);
+  }
+  return (
+    <Dialog title="Keyboard Shortcuts" wide>
+      <div className="shortcuts">
+        {[...groups].map(([group, list]) => (
+          <div key={group} className="shortcut-group">
+            <h4>{group}</h4>
+            {list.map((e) => (
+              <div key={e.label} className="shortcut">
+                <span>{e.label}</span>
+                <span className="keys">
+                  {e.keys.map((k) => (
+                    <kbd key={k}>{k}</kbd>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <p className="hint">
+        Mouse: click a string in the tab to place the cursor; drag or Shift+click to select; double-click above the staff for bar
+        properties. Click the fretboard to enter notes.
+      </p>
+    </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------------------ Reference audio
+
+export function ReferenceDialog() {
+  const ref = useEditor((s) => s.song.reference);
+  const [offset, setOffset] = useState(ref?.offsetMs ?? 0);
+  const [mix, setMix] = useState(50);
+  const [volume, setVolume] = useState(Math.round((ref?.volume ?? 1) * 100));
+
+  const choose = async () => {
+    const f = await window.ctab.openFile('audio');
+    if (!f) return;
+    edit('Reference audio', (song) => {
+      song.reference = { path: f.path, offsetMs: offset, volume: volume / 100 };
+    });
+    await loadReference(f.path, f.data);
+  };
+
+  const apply = () => {
+    if (!getState().song.reference) return;
+    edit('Reference audio settings', (song) => {
+      if (song.reference) {
+        song.reference.offsetMs = offset;
+        song.reference.volume = volume / 100;
+      }
+    });
+    runtime.player?.setMix(mix / 100);
+  };
+
+  return (
+    <Dialog
+      title="Reference Recording"
+      onOk={apply}
+      footer={
+        ref && (
+          <button
+            onClick={() => {
+              edit('Remove reference audio', (song) => {
+                delete song.reference;
+              });
+              runtime.player?.setReference(null);
+              closeDialog();
+            }}
+          >
+            Remove
+          </button>
+        )
+      }
+      wide
+    >
+      <p className="hint">
+        Load a recording of the song (mp3, wav, flac…) to play it together with the tab and compare. Use the balance to hear the
+        recording, the tab, or both.
+      </p>
+      <Field label="Recording">
+        <span className="inline">
+          <span className="path">{ref?.path ?? 'none'}</span>
+          <button onClick={choose}>Choose file…</button>
+        </span>
+      </Field>
+      <Field label="Bar 1 starts at" hint="Position in the recording, in milliseconds, where the first bar begins.">
+        <span className="inline">
+          <input type="number" step={10} value={offset} onChange={(e) => setOffset(Number(e.target.value))} /> ms
+          <button onClick={() => setOffset(offset - 50)}>−50</button>
+          <button onClick={() => setOffset(offset + 50)}>+50</button>
+        </span>
+      </Field>
+      <Field label="Balance">
+        <span className="inline">
+          Tab
+          <input type="range" min={0} max={100} value={mix} onChange={(e) => {
+            setMix(Number(e.target.value));
+            runtime.player?.setMix(Number(e.target.value) / 100);
+          }} />
+          Recording
+        </span>
+      </Field>
+      <Field label="Recording volume">
+        <input type="range" min={0} max={100} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
+      </Field>
+    </Dialog>
+  );
+}
+
+export async function loadReference(path: string, data?: Uint8Array) {
+  let bytes = data;
+  if (!bytes) {
+    const f = await window.ctab.readFile(path);
+    if (!f) {
+      setState({ status: `Reference recording not found: ${path}` });
+      return;
+    }
+    bytes = f.data;
+  }
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
+  runtime.player?.setReference(url);
+}
+
+// ------------------------------------------------------------------------------ Print
+
+export function PrintDialog() {
+  const multi = useEditor((s) => s.song.tracks.length > 1);
+  const [allTracks, setAllTracks] = useState(false);
+  const [landscape, setLandscape] = useState(false);
+  const [pageSize, setPageSize] = useState<'A4' | 'Letter'>('A4');
+  const go = (target: 'pdf' | 'printer') => {
+    closeDialog();
+    setTimeout(() => void printScore(target, { allTracks, landscape, pageSize }), 50);
+  };
+  return (
+    <Dialog
+      title="Print / Export PDF"
+      footer={
+        <>
+          <button className="primary" onClick={() => go('pdf')}>
+            Export PDF…
+          </button>
+          <button onClick={() => go('printer')}>Print…</button>
+        </>
+      }
+    >
+      {multi && (
+        <Field label="Tracks">
+          <select value={allTracks ? 'all' : 'current'} onChange={(e) => setAllTracks(e.target.value === 'all')}>
+            <option value="current">Current track</option>
+            <option value="all">All tracks (score)</option>
+          </select>
+        </Field>
+      )}
+      <Field label="Page">
+        <span className="inline">
+          <select value={pageSize} onChange={(e) => setPageSize(e.target.value as 'A4')}>
+            <option>A4</option>
+            <option>Letter</option>
+          </select>
+          <label className="check">
+            <input type="checkbox" checked={landscape} onChange={(e) => setLandscape(e.target.checked)} /> landscape
+          </label>
+        </span>
+      </Field>
+      <p className="hint">Tab / notation follow the current staff view (View menu).</p>
+    </Dialog>
+  );
+}
+
+// ------------------------------------------------------------------------------ Recovery / preferences
+
+export function RecoverDialog({ json }: { json: string }) {
+  return (
+    <Dialog
+      title="Recover Unsaved Work"
+      okLabel="Recover"
+      onOk={() => recover(json)}
+      footer={
+        <button
+          onClick={() => {
+            void window.ctab.writeAutosave(null);
+            closeDialog();
+          }}
+        >
+          Discard
+        </button>
+      }
+    >
+      <p>C-Tab was closed with unsaved changes. Do you want to recover them?</p>
+    </Dialog>
+  );
+}
+
+export function PreferencesDialog() {
+  const [msg, setMsg] = useState('');
+  const loadSf = async () => {
+    const f = await window.ctab.openFile('soundfont');
+    if (!f) return;
+    runtime.view?.api.loadSoundFont(f.data, false);
+    const settings = await window.ctab.getSettings();
+    await window.ctab.setSettings({ ...settings, soundFont: f.path });
+    setMsg(`Loaded ${f.name}. It will be used from now on.`);
+  };
+  const resetSf = async () => {
+    const settings = await window.ctab.getSettings();
+    delete settings.soundFont;
+    await window.ctab.setSettings(settings);
+    setMsg('The built-in sound bank will be used after a restart.');
+  };
+  return (
+    <Dialog title="Preferences">
+      <Field label="Sound bank" hint="Any General MIDI SoundFont (.sf2 / .sf3), e.g. GeneralUser GS or FluidR3 for more realistic guitars.">
+        <span className="inline">
+          <button onClick={loadSf}>Load SoundFont…</button>
+          <button onClick={resetSf}>Use built-in</button>
+        </span>
+      </Field>
+      {msg && <p className="hint">{msg}</p>}
+    </Dialog>
+  );
+}

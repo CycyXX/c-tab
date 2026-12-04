@@ -1,0 +1,78 @@
+import type { Beat, DurationValue, MasterBar, Voice } from './types';
+
+/** Ticks per quarter note, same resolution alphaTab uses for MIDI. */
+export const QUARTER_TICKS = 960;
+const WHOLE_TICKS = QUARTER_TICKS * 4;
+
+export const DURATIONS: DurationValue[] = [1, 2, 4, 8, 16, 32, 64];
+
+export const DURATION_NAMES: Record<DurationValue, string> = {
+  1: 'Whole',
+  2: 'Half',
+  4: 'Quarter',
+  8: 'Eighth',
+  16: '16th',
+  32: '32nd',
+  64: '64th',
+};
+
+export function beatTicks(beat: Pick<Beat, 'duration' | 'dots' | 'tuplet'>): number {
+  let t = WHOLE_TICKS / beat.duration;
+  if (beat.dots === 1) t *= 1.5;
+  else if (beat.dots === 2) t *= 1.75;
+  if (beat.tuplet) t = (t * beat.tuplet[1]) / beat.tuplet[0];
+  return Math.round(t);
+}
+
+export function barTicks(mb: Pick<MasterBar, 'num' | 'den'>): number {
+  return Math.round((WHOLE_TICKS * mb.num) / mb.den);
+}
+
+export function voiceTicks(voice: Voice): number {
+  let t = 0;
+  for (const b of voice.beats) t += beatTicks(b);
+  return t;
+}
+
+export type BarFill = 'empty' | 'under' | 'full' | 'over';
+
+export function voiceFill(voice: Voice, mb: MasterBar): BarFill {
+  if (voice.beats.length === 0) return 'empty';
+  const have = voiceTicks(voice);
+  const want = barTicks(mb);
+  if (have === want) return 'full';
+  return have < want ? 'under' : 'over';
+}
+
+/** Longer duration value (smaller number), clamped. */
+export function longer(d: DurationValue): DurationValue {
+  const i = DURATIONS.indexOf(d);
+  return DURATIONS[Math.max(0, i - 1)];
+}
+
+export function shorter(d: DurationValue): DurationValue {
+  const i = DURATIONS.indexOf(d);
+  return DURATIONS[Math.min(DURATIONS.length - 1, i + 1)];
+}
+
+/**
+ * Splits a tick span into the fewest plain (possibly dotted) durations, longest first.
+ * Used to fill the rest of a bar with rests.
+ */
+export function ticksToDurations(ticks: number): { duration: DurationValue; dots: 0 | 1 }[] {
+  const out: { duration: DurationValue; dots: 0 | 1 }[] = [];
+  let left = ticks;
+  for (const d of DURATIONS) {
+    const plain = WHOLE_TICKS / d;
+    const dotted = plain * 1.5;
+    while (left >= dotted && d !== 64) {
+      out.push({ duration: d, dots: 1 });
+      left -= dotted;
+    }
+    while (left >= plain) {
+      out.push({ duration: d, dots: 0 });
+      left -= plain;
+    }
+  }
+  return out;
+}

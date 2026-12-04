@@ -1,0 +1,277 @@
+import { model, type Settings } from '@coderline/alphatab';
+import type { Beat, Dynamic, Note, Song, Track } from '../model/types';
+
+/** Identifies a beat in our model. beat === -1 marks the placeholder of an empty voice. */
+export interface BeatRef {
+  track: number;
+  bar: number;
+  voice: number;
+  beat: number;
+}
+
+export interface ConvertedScore {
+  score: model.Score;
+  /** alphaTab beat -> our position. */
+  refOf: Map<model.Beat, BeatRef>;
+  /** [track][bar][voice] -> alphaTab beats (an empty voice holds one placeholder beat). */
+  beatsOf: model.Beat[][][][];
+  /** [track][bar] -> alphaTab bar. */
+  barsOf: model.Bar[][];
+}
+
+const DYNAMICS: Record<Dynamic, model.DynamicValue> = {
+  ppp: model.DynamicValue.PPP,
+  pp: model.DynamicValue.PP,
+  p: model.DynamicValue.P,
+  mp: model.DynamicValue.MP,
+  mf: model.DynamicValue.MF,
+  f: model.DynamicValue.F,
+  ff: model.DynamicValue.FF,
+  fff: model.DynamicValue.FFF,
+};
+
+const BEND_TYPES: Record<string, model.BendType> = {
+  bend: model.BendType.Bend,
+  bendRelease: model.BendType.BendRelease,
+  release: model.BendType.Release,
+  prebend: model.BendType.Prebend,
+  prebendBend: model.BendType.PrebendBend,
+  prebendRelease: model.BendType.PrebendRelease,
+  hold: model.BendType.Hold,
+};
+
+function hexColor(hex: string): model.Color {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return new model.Color(200, 120, 50);
+  return new model.Color(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16));
+}
+
+/** Volume 0..1 -> Guitar Pro style 0..16. Pan -1..1 -> 0..16. */
+const gpVolume = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 16);
+const gpPan = (p: number) => Math.round((Math.max(-1, Math.min(1, p)) + 1) * 8);
+
+export function toAlphaTab(song: Song, settings: Settings): ConvertedScore {
+  const score = new model.Score();
+  score.title = song.meta.title;
+  score.subTitle = song.meta.subtitle;
+  score.artist = song.meta.artist;
+  score.album = song.meta.album;
+  score.music = song.meta.music;
+  score.words = song.meta.words;
+  score.tab = song.meta.tabber;
+  score.copyright = song.meta.copyright;
+  score.notices = song.meta.notes;
+
+  // Master bars. Time signature and repeats must be set before addMasterBar, which
+  // computes bar start ticks and repeat groups.
+  song.masterBars.forEach((mb, i) => {
+    const m = new model.MasterBar();
+    m.timeSignatureNumerator = mb.num;
+    m.timeSignatureDenominator = mb.den;
+    m.isRepeatStart = !!mb.repeatStart;
+    m.repeatCount = mb.repeatEnd && mb.repeatEnd > 1 ? mb.repeatEnd : 0;
+    m.isDoubleBar = !!mb.doubleBar;
+    if (mb.endings?.length) m.alternateEndings = mb.endings.reduce((acc, n) => acc | (1 << (n - 1)), 0);
+    if (mb.tripletFeel === '8th') m.tripletFeel = model.TripletFeel.Triplet8th;
+    else if (mb.tripletFeel === '16th') m.tripletFeel = model.TripletFeel.Triplet16th;
+    if (mb.section) {
+      const s = new model.Section();
+      s.text = mb.section;
+      s.marker = '';
+      m.section = s;
+    }
+    const tempo = i === 0 ? (mb.tempo ?? song.tempo) : mb.tempo;
+    if (tempo) m.tempoAutomations.push(model.Automation.buildTempoAutomation(false, 0, tempo, 2));
+    score.addMasterBar(m);
+  });
+
+  const refOf = new Map<model.Beat, BeatRef>();
+  const beatsOf: model.Beat[][][][] = [];
+  const barsOf: model.Bar[][] = [];
+  let nextChannel = 0;
+
+  song.tracks.forEach((track, ti) => {
+    const t = new model.Track();
+    t.name = track.name;
+    t.shortName = track.name.slice(0, 6);
+    t.color = hexColor(track.color);
+    t.ensureStaveCount(1);
+    score.addTrack(t);
+
+    const staff = t.staves[0];
+    const isDrums = track.kind === 'drums';
+    const info = new model.PlaybackInformation();
+    info.volume = gpVolume(track.volume);
+    info.balance = gpPan(track.pan);
+    info.isMute = track.mute;
+    info.isSolo = track.solo;
+    if (isDrums) {
+      info.primaryChannel = 9;
+      info.secondaryChannel = 9;
+      info.program = 0;
+      staff.isPercussion = true;
+      staff.showTablature = false;
+      staff.showStandardNotation = true;
+    } else {
+      if (nextChannel === 9) nextChannel++;
+      info.primaryChannel = nextChannel++;
+      if (nextChannel === 9) nextChannel++;
+      info.secondaryChannel = nextChannel++;
+      info.program = track.program;
+      staff.stringTuning.tunings = [...track.tuning];
+      staff.stringTuning.name = track.tuningName ?? '';
+      staff.capo = track.capo;
+      staff.showTablature = track.view !== 'score';
+      staff.showStandardNotation = track.view !== 'tab';
+    }
+    t.playbackInfo = info;
+
+    const usesVoice2 = track.bars.some((b) => (b.voices[1]?.beats.length ?? 0) > 0);
+    const voiceCount = usesVoice2 ? 2 : 1;
+    const trackBeats: model.Beat[][][] = [];
+    const trackBars: model.Bar[] = [];
+    const chordIds = new Map<string, string>();
+    let dynamic: model.DynamicValue = model.DynamicValue.F;
+
+    track.bars.forEach((bar, bi) => {
+      const mb = song.masterBars[bi];
+      const b = new model.Bar();
+      if (isDrums) {
+        b.clef = model.Clef.Neutral;
+      } else {
+        b.clef = track.kind === 'bass' ? model.Clef.F4 : model.Clef.G2;
+        b.clefOttava = model.Ottavia._8vb;
+      }
+      b.keySignature = mb.key as model.KeySignature;
+      b.keySignatureType = mb.minor ? model.KeySignatureType.Minor : model.KeySignatureType.Major;
+      staff.addBar(b);
+      trackBars.push(b);
+      const barBeats: model.Beat[][] = [];
+
+      for (let vi = 0; vi < voiceCount; vi++) {
+        const voice = new model.Voice();
+        b.addVoice(voice);
+        const beats = bar.voices[vi]?.beats ?? [];
+        const list: model.Beat[] = [];
+        if (beats.length === 0) {
+          const empty = new model.Beat();
+          empty.isEmpty = true;
+          empty.duration = model.Duration.Whole;
+          voice.addBeat(empty);
+          list.push(empty);
+          refOf.set(empty, { track: ti, bar: bi, voice: vi, beat: -1 });
+        } else {
+          beats.forEach((beat, i) => {
+            const ab = convertBeat(beat, track, isDrums, staff, chordIds);
+            if (beat.dynamics) dynamic = DYNAMICS[beat.dynamics];
+            ab.dynamics = dynamic;
+            // Only show dynamics where the user set them.
+            ab.showDynamics = !!beat.dynamics;
+            voice.addBeat(ab);
+            list.push(ab);
+            refOf.set(ab, { track: ti, bar: bi, voice: vi, beat: i });
+          });
+        }
+        barBeats.push(list);
+      }
+      trackBeats.push(barBeats);
+    });
+    beatsOf.push(trackBeats);
+    barsOf.push(trackBars);
+  });
+
+  score.finish(settings);
+  return { score, refOf, beatsOf, barsOf };
+}
+
+function convertBeat(
+  beat: Beat,
+  track: Track,
+  isDrums: boolean,
+  staff: model.Staff,
+  chordIds: Map<string, string>,
+): model.Beat {
+  const ab = new model.Beat();
+  ab.duration = beat.duration as unknown as model.Duration;
+  ab.dots = beat.dots ?? 0;
+  if (beat.tuplet) {
+    ab.tupletNumerator = beat.tuplet[0];
+    ab.tupletDenominator = beat.tuplet[1];
+  }
+  if (beat.text) ab.text = beat.text;
+  if (beat.chord) {
+    let id = chordIds.get(beat.chord);
+    if (!id) {
+      id = `c${chordIds.size}`;
+      chordIds.set(beat.chord, id);
+      const chord = new model.Chord();
+      chord.name = beat.chord;
+      chord.showDiagram = false;
+      chord.showFingering = false;
+      staff.addChord(id, chord);
+    }
+    ab.chordId = id;
+  }
+  if (beat.strum) ab.brushType = beat.strum === 'up' ? model.BrushType.BrushUp : model.BrushType.BrushDown;
+  if (beat.pick) ab.pickStroke = beat.pick === 'up' ? model.PickStroke.Up : model.PickStroke.Down;
+  if (beat.technique === 'tap') ab.tap = true;
+  else if (beat.technique === 'slap') ab.slap = true;
+  else if (beat.technique === 'pop') ab.pop = true;
+  if (beat.tremolo) ab.tremoloSpeed = beat.tremolo as unknown as model.Duration;
+  if (beat.fadeIn) ab.fade = model.FadeType.FadeIn;
+
+  const n = track.tuning.length;
+  for (const note of beat.notes) {
+    const an = new model.Note();
+    if (isDrums) {
+      an.percussionArticulation = track.tuning[note.string] ?? 38;
+    } else {
+      an.string = n - note.string;
+      an.fret = note.fret;
+    }
+    applyNoteEffects(an, note, track);
+    ab.addNote(an);
+  }
+  return ab;
+}
+
+function applyNoteEffects(an: model.Note, note: Note, track: Track) {
+  if (note.tie) an.isTieDestination = true;
+  if (note.hammer) an.isHammerPullOrigin = true;
+  if (note.slideIn) an.slideInType = note.slideIn === 'below' ? model.SlideInType.IntoFromBelow : model.SlideInType.IntoFromAbove;
+  if (note.slideOut) {
+    an.slideOutType = {
+      shift: model.SlideOutType.Shift,
+      legato: model.SlideOutType.Legato,
+      down: model.SlideOutType.OutDown,
+      up: model.SlideOutType.OutUp,
+    }[note.slideOut];
+  }
+  if (note.bend && note.bend.points.length) {
+    an.bendType = BEND_TYPES[note.bend.kind] ?? model.BendType.Custom;
+    for (const p of note.bend.points) an.addBendPoint(new model.BendPoint(p.offset, p.value));
+  }
+  if (note.vibrato) an.vibrato = note.vibrato === 'wide' ? model.VibratoType.Wide : model.VibratoType.Slight;
+  if (note.harmonic) {
+    an.harmonicType = {
+      natural: model.HarmonicType.Natural,
+      artificial: model.HarmonicType.Artificial,
+      pinch: model.HarmonicType.Pinch,
+      tap: model.HarmonicType.Tap,
+      semi: model.HarmonicType.Semi,
+      feedback: model.HarmonicType.Feedback,
+    }[note.harmonic];
+    an.harmonicValue = note.harmonic === 'natural' ? note.fret : 12;
+  }
+  if (note.dead) an.isDead = true;
+  if (note.ghost) an.isGhost = true;
+  if (note.accent) an.accentuated = note.accent === 'heavy' ? model.AccentuationType.Heavy : model.AccentuationType.Normal;
+  if (note.staccato) an.isStaccato = true;
+  if (note.palmMute) an.isPalmMute = true;
+  if (note.letRing) an.isLetRing = true;
+  if (note.tap) an.isLeftHandTapped = true;
+  if (note.trill !== undefined && track.kind !== 'drums') {
+    an.trillValue = track.tuning[note.string] + note.trill;
+    an.trillSpeed = model.Duration.Sixteenth;
+  }
+}

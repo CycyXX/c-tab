@@ -1,0 +1,161 @@
+import { Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
+
+/**
+ * The native menu. Shortcuts are shown as labels only (registerAccelerator: false):
+ * the renderer's keymap handles keys itself, so typing in a dialog's text field never
+ * triggers a song command.
+ */
+export function buildMenu(win: BrowserWindow, recent: string[]): Menu {
+  const send = (cmd: string, arg?: unknown) => () => win.webContents.send('menu', cmd, arg);
+  const item = (label: string, cmd: string, accelerator?: string, arg?: unknown): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    registerAccelerator: false,
+    click: send(cmd, arg),
+  });
+  const sep: MenuItemConstructorOptions = { type: 'separator' };
+
+  const template: MenuItemConstructorOptions[] = [
+    {
+      label: 'File',
+      submenu: [
+        item('New Song', 'file.new', 'Ctrl+N'),
+        item('Open…', 'file.open', 'Ctrl+O'),
+        {
+          label: 'Open Recent',
+          submenu: recent.length
+            ? recent.map((p) => ({ label: p, click: send('file.openPath', p) }))
+            : [{ label: '(empty)', enabled: false }],
+        },
+        item('Import Guitar Pro…', 'file.importGp', 'Ctrl+I'),
+        sep,
+        item('Save', 'file.save', 'Ctrl+S'),
+        item('Save As…', 'file.saveAs', 'Ctrl+Shift+S'),
+        sep,
+        item('Export MIDI…', 'file.exportMidi'),
+        item('Export PDF…', 'file.exportPdf'),
+        item('Print…', 'file.print', 'Ctrl+P'),
+        sep,
+        item('Song Properties…', 'song.properties', 'F5'),
+        sep,
+        { label: 'Exit', role: 'quit' },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        item('Undo', 'edit.undo', 'Ctrl+Z'),
+        item('Redo', 'edit.redo', 'Ctrl+Y'),
+        sep,
+        item('Cut', 'edit.cut', 'Ctrl+X'),
+        item('Copy', 'edit.copy', 'Ctrl+C'),
+        item('Paste', 'edit.paste', 'Ctrl+V'),
+        item('Paste Insert', 'edit.pasteInsert', 'Ctrl+Shift+V'),
+        item('Duplicate Selection', 'edit.duplicate', 'Ctrl+D'),
+        sep,
+        item('Select All', 'edit.selectAll', 'Ctrl+A'),
+        item('Delete Notes', 'edit.delete', 'Delete'),
+        sep,
+        item('Transpose Up', 'edit.transposeUp', 'Ctrl+Shift+Up'),
+        item('Transpose Down', 'edit.transposeDown', 'Ctrl+Shift+Down'),
+        item('Preferences…', 'app.preferences', 'Ctrl+,'),
+      ],
+    },
+    {
+      label: 'Track',
+      submenu: [
+        item('Add Track…', 'track.add', 'Ctrl+Shift+Insert'),
+        item('Track Properties / Tuning…', 'track.properties', 'F7'),
+        item('Duplicate Track', 'track.duplicate'),
+        item('Delete Track', 'track.delete'),
+        sep,
+        item('Previous Track', 'track.prev', 'Ctrl+Up'),
+        item('Next Track', 'track.next', 'Ctrl+Down'),
+      ],
+    },
+    {
+      label: 'Bar',
+      submenu: [
+        item('Bar Properties (time, key, tempo, repeats, section)…', 'bar.properties', 'F6'),
+        sep,
+        item('Insert Bar Before', 'bar.insert', 'Ctrl+Insert'),
+        item('Append Bar', 'bar.append', 'Ctrl+Shift+Enter'),
+        item('Delete Bar', 'bar.delete', 'Ctrl+Shift+Delete'),
+        sep,
+        item('Toggle Repeat Start', 'bar.repeatStart', 'Ctrl+Shift+R'),
+        item('Toggle Repeat End', 'bar.repeatEnd', 'Ctrl+Alt+R'),
+        item('Toggle Double Bar', 'bar.doubleBar'),
+        item('Section Marker…', 'bar.section', 'Shift+M'),
+      ],
+    },
+    {
+      label: 'Note',
+      submenu: [
+        item('Rest', 'note.rest', 'R'),
+        item('Dotted', 'note.dot', '.'),
+        item('Triplet', 'note.triplet', 'T'),
+        item('Tuplet…', 'note.tuplet', 'Shift+T'),
+        sep,
+        item('Tie', 'note.tie', 'Shift+L'),
+        item('Hammer-on / Pull-off', 'note.hammer', 'H'),
+        item('Slide', 'note.slide', 'S'),
+        item('Bend…', 'note.bend', 'B'),
+        item('Vibrato', 'note.vibrato', 'V'),
+        item('Palm Mute', 'note.palmMute', 'P'),
+        item('Let Ring', 'note.letRing', 'L'),
+        item('Dead Note', 'note.dead', 'X'),
+        item('Ghost Note', 'note.ghost', 'G'),
+        item('Accent', 'note.accent', 'A'),
+        item('Staccato', 'note.staccato', 'Shift+S'),
+        item('Natural Harmonic', 'note.harmonic', 'N'),
+        item('Pinch Harmonic', 'note.pinch', 'Shift+N'),
+        item('Tap', 'note.tap', 'Shift+P'),
+        sep,
+        item('Text…', 'beat.text', 'Shift+X'),
+        item('Chord Name…', 'beat.chord', 'Shift+C'),
+        item('Dynamics…', 'beat.dynamics', 'D'),
+        item('Strum Down', 'beat.strumDown', 'Ctrl+Shift+D'),
+        item('Strum Up', 'beat.strumUp', 'Ctrl+Shift+U'),
+      ],
+    },
+    {
+      label: 'Playback',
+      submenu: [
+        item('Play / Pause', 'play.toggle', 'Space'),
+        item('Play From Cursor', 'play.fromCursor', 'Ctrl+Space'),
+        item('Stop', 'play.stop', 'Esc'),
+        item('Loop Selection', 'play.loop', 'Ctrl+L'),
+        sep,
+        item('Metronome', 'play.metronome', 'Ctrl+M'),
+        item('Count-in', 'play.countIn', 'Ctrl+Shift+M'),
+        sep,
+        item('Reference Audio…', 'play.reference'),
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        item('Tab + Notation', 'view.staff', 'Alt+1', 'both'),
+        item('Tab Only', 'view.staff', 'Alt+2', 'tab'),
+        item('Notation Only', 'view.staff', 'Alt+3', 'score'),
+        sep,
+        item('Page Layout', 'view.layout', 'Alt+4', 'page'),
+        item('Horizontal Layout', 'view.layout', 'Alt+5', 'horizontal'),
+        sep,
+        item('Show All Tracks', 'view.multiTrack', 'Alt+M'),
+        item('Zoom In', 'view.zoomIn', 'Ctrl+='),
+        item('Zoom Out', 'view.zoomOut', 'Ctrl+-'),
+        item('Reset Zoom', 'view.zoomReset', 'Ctrl+0'),
+        item('Fretboard', 'view.fretboard', 'Alt+F'),
+        sep,
+        { label: 'Developer Tools', role: 'toggleDevTools' },
+        { label: 'Reload', role: 'reload' },
+      ],
+    },
+    {
+      label: 'Help',
+      submenu: [item('Keyboard Shortcuts', 'help.shortcuts', 'F1')],
+    },
+  ];
+  return Menu.buildFromTemplate(template);
+}

@@ -1,0 +1,205 @@
+import { beatTicks } from '../model/durations';
+import { placePitches } from '../model/pitch';
+import type { Bar, Beat, MasterBar, Song, Track, TrackKind } from '../model/types';
+import { deleteSelection } from './commands';
+import { ensureBarCount, insertMasterBars, reflowVoice, voiceOf } from './ops';
+import { forEachBeatInRange, isRangeWholeBars, selectionRange } from './selection';
+import { edit, getState, setState } from './store';
+
+interface SourceTrack {
+  kind: TrackKind;
+  tuning: number[];
+}
+
+export interface BeatsClip {
+  kind: 'beats';
+  source: SourceTrack;
+  beats: Beat[];
+}
+
+export interface BarsClip {
+  kind: 'bars';
+  masterBars: MasterBar[];
+  tracks: (SourceTrack & { bars: Bar[] })[];
+}
+
+export type Clip = BeatsClip | BarsClip;
+
+let clip: Clip | null = null;
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+
+export function hasClip() {
+  return clip !== null;
+}
+
+export function copy(): boolean {
+  const st = getState();
+  const { song, cursor } = st;
+  const r = selectionRange(st);
+  if (!r) {
+    const beat = song.tracks[cursor.track].bars[cursor.bar].voices[cursor.voice]?.beats[cursor.beat];
+    if (!beat) {
+      setState({ status: 'Nothing to copy' });
+      return false;
+    }
+    const t = song.tracks[cursor.track];
+    clip = { kind: 'beats', source: { kind: t.kind, tuning: [...t.tuning] }, beats: [clone(beat)] };
+    setState({ status: 'Copied 1 beat' });
+    return true;
+  }
+  if (isRangeWholeBars(song, r)) {
+    const tracks = [];
+    for (let t = r.track0; t <= r.track1; t++) {
+      const tr = song.tracks[t];
+      tracks.push({ kind: tr.kind, tuning: [...tr.tuning], bars: clone(tr.bars.slice(r.start.bar, r.end.bar + 1)) });
+    }
+    clip = { kind: 'bars', masterBars: clone(song.masterBars.slice(r.start.bar, r.end.bar + 1)), tracks };
+    const n = r.end.bar - r.start.bar + 1;
+    setState({ status: `Copied ${n} bar${n > 1 ? 's' : ''}${tracks.length > 1 ? ` in ${tracks.length} tracks` : ''}` });
+    return true;
+  }
+  const beats: Beat[] = [];
+  forEachBeatInRange(song, r, r.track0, (b) => beats.push(clone(b)));
+  const t = song.tracks[r.track0];
+  clip = { kind: 'beats', source: { kind: t.kind, tuning: [...t.tuning] }, beats };
+  setState({ status: `Copied ${beats.length} beat${beats.length > 1 ? 's' : ''}` });
+  return true;
+}
+
+export function cut() {
+  if (copy()) deleteSelection();
+}
+
+/** Adapts beats from one track to another: re-frets for a different tuning. */
+function adaptBeats(beats: Beat[], from: SourceTrack, to: Track): Beat[] {
+  const out = clone(beats);
+  const sameTuning = from.kind === to.kind && from.tuning.join() === to.tuning.join();
+  if (sameTuning) return out;
+  for (const b of out) {
+    if (from.kind === 'drums' || to.kind === 'drums') {
+      if (from.kind === 'drums' && to.kind === 'drums') {
+        // Map by drum id.
+        b.notes = b.notes
+          .map((n) => ({ ...n, string: to.tuning.indexOf(from.tuning[n.string]) }))
+          .filter((n) => n.string >= 0);
+      } else b.notes = [];
+      continue;
+    }
+    // Guitar -> bass doubles the part an octave lower (and bass -> guitar an octave higher),
+    // which is how a bass line follows a riff. Falls back to the same pitch if it doesn't fit.
+    const octave = from.kind === 'guitar' && to.kind === 'bass' ? -12 : from.kind === 'bass' && to.kind === 'guitar' ? 12 : 0;
+    // Prefer the same string counted from the bottom (so low-string riffs stay on low strings).
+    const pref = b.notes.map((n) => {
+      const fromBottom = from.tuning.length - 1 - n.string;
+      const s = to.tuning.length - 1 - fromBottom;
+      return s >= 0 ? s : undefined;
+    });
+    const place = (shift: number) =>
+      placePitches(
+        to.tuning,
+        b.notes.map((n) => from.tuning[n.string] + n.fret + shift),
+        pref,
+      );
+    let placed = place(octave);
+    if (octave && placed.some((p) => !p)) placed = place(0);
+    b.notes = b.notes
+      .map((n, i) => (placed[i] ? { ...n, string: placed[i]!.string, fret: placed[i]!.fret } : null))
+      .filter((n): n is NonNullable<typeof n> => n !== null)
+      .sort((a, b2) => a.string - b2.string);
+  }
+  return out;
+}
+
+export function paste(insert: boolean) {
+  if (!clip) {
+    setState({ status: 'Clipboard is empty' });
+    return;
+  }
+  const c0 = clip;
+  if (c0.kind === 'bars') pasteBars(c0, insert);
+  else pasteBeats(c0, insert);
+}
+
+function pasteBars(c0: BarsClip, insert: boolean, at?: number) {
+  const n = c0.masterBars.length;
+  edit(insert ? 'Paste insert bars' : 'Paste bars', (song, c) => {
+    const start = at ?? c.bar;
+    if (insert) insertMasterBars(song as Song, start, n);
+    else ensureBarCount(song as Song, start + n);
+    for (let i = 0; i < n; i++) song.masterBars[start + i] = clone(c0.masterBars[i]);
+    c0.tracks.forEach((src, k) => {
+      const ti = c.track + k;
+      if (ti >= song.tracks.length) return;
+      const target = song.tracks[ti] as Track;
+      for (let i = 0; i < n; i++) {
+        const bar = clone(src.bars[i]);
+        for (const v of bar.voices) v.beats = adaptBeats(v.beats, src, target);
+        target.bars[start + i] = bar;
+      }
+    });
+    return { ...c, bar: start, beat: 0 };
+  });
+}
+
+function pasteBeats(c0: BeatsClip, insert: boolean) {
+  edit(insert ? 'Paste insert' : 'Paste', (song, c) => {
+    const target = song.tracks[c.track] as Track;
+    const beats = adaptBeats(c0.beats, c0.source, target);
+    const v = voiceOf(song as Song, c.track, c.bar, c.voice);
+    const at = Math.min(c.beat, v.beats.length);
+    if (!insert) {
+      // Overwrite: remove as much music as is pasted, starting at the cursor.
+      let need = beats.reduce((s, b) => s + beatTicks(b), 0);
+      let bar = c.bar;
+      let idx = at;
+      while (need > 0 && bar < song.masterBars.length) {
+        const vv = voiceOf(song as Song, c.track, bar, c.voice);
+        while (need > 0 && idx < vv.beats.length) {
+          need -= beatTicks(vv.beats[idx]);
+          vv.beats.splice(idx, 1);
+        }
+        bar++;
+        idx = 0;
+        if (need > 0 && bar < song.masterBars.length && voiceOf(song as Song, c.track, bar, c.voice).beats.length === 0)
+          break;
+      }
+    }
+    v.beats.splice(at, 0, ...beats);
+    reflowVoice(song as Song, c.track, c.voice, c.bar);
+    return c;
+  });
+}
+
+/** Ctrl+D: repeats the selection right after itself. */
+export function duplicate() {
+  const st = getState();
+  const r = selectionRange(st);
+  if (!r) {
+    // Without a selection, duplicate the bar at the cursor.
+    setState({ anchor: { ...st.cursor, beat: 0 }, cursor: { ...st.cursor, beat: Number.MAX_SAFE_INTEGER } });
+  }
+  const rr = selectionRange(getState());
+  if (!rr || !copy()) return;
+  const c0 = clip!;
+  if (c0.kind === 'bars') {
+    pasteBars(c0, true, rr.end.bar + 1);
+    // Select the new copy so Ctrl+D can be pressed again.
+    const n = c0.masterBars.length;
+    const s2 = getState();
+    setState({
+      anchor: { ...s2.cursor, track: rr.track0, bar: rr.end.bar + 1, beat: 0 },
+      cursor: { ...s2.cursor, track: rr.track1, bar: rr.end.bar + n, beat: Number.MAX_SAFE_INTEGER },
+    });
+    clampSelection();
+  } else {
+    setState({ cursor: { ...getState().cursor, bar: rr.end.bar, beat: rr.end.beat + 1 }, anchor: null });
+    pasteBeats(c0, true);
+  }
+}
+
+function clampSelection() {
+  const s2 = getState();
+  const beats = s2.song.tracks[s2.cursor.track].bars[s2.cursor.bar].voices[s2.cursor.voice]?.beats.length ?? 0;
+  if (s2.cursor.beat > beats) setState({ cursor: { ...s2.cursor, beat: Math.max(0, beats - 1) } });
+}

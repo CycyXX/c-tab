@@ -1,0 +1,226 @@
+import { model, importer, type Settings } from '@coderline/alphatab';
+import { emptyMeta, newId } from '../model/factory';
+import { DRUM_LANES, TRACK_COLORS } from '../model/instruments';
+import { findPresetName } from '../model/tunings';
+import type { Bar, Beat, Bend, BendKind, Dynamic, DurationValue, MasterBar, Note, Song, Track, TrackKind } from '../model/types';
+
+/** Imports Guitar Pro (3-7), MusicXML and other formats alphaTab can read. */
+export function importScoreBytes(data: Uint8Array, settings: Settings): Song {
+  const score = importer.ScoreLoader.loadScoreFromBytes(data, settings);
+  return fromAlphaTab(score);
+}
+
+const DURATION_MAP: Record<number, DurationValue> = { 1: 1, 2: 2, 4: 4, 8: 8, 16: 16, 32: 32, 64: 64, 128: 64, 256: 64, [-2]: 1, [-4]: 1 };
+
+const DYN: Partial<Record<model.DynamicValue, Dynamic>> = {
+  [model.DynamicValue.PPP]: 'ppp',
+  [model.DynamicValue.PP]: 'pp',
+  [model.DynamicValue.P]: 'p',
+  [model.DynamicValue.MP]: 'mp',
+  [model.DynamicValue.MF]: 'mf',
+  [model.DynamicValue.F]: 'f',
+  [model.DynamicValue.FF]: 'ff',
+  [model.DynamicValue.FFF]: 'fff',
+};
+
+const BEND_KINDS: Partial<Record<model.BendType, BendKind>> = {
+  [model.BendType.Bend]: 'bend',
+  [model.BendType.BendRelease]: 'bendRelease',
+  [model.BendType.Release]: 'release',
+  [model.BendType.Prebend]: 'prebend',
+  [model.BendType.PrebendBend]: 'prebendBend',
+  [model.BendType.PrebendRelease]: 'prebendRelease',
+  [model.BendType.Hold]: 'hold',
+};
+
+function toHex(c: model.Color | null | undefined, fallback: string): string {
+  if (!c) return fallback;
+  const h = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
+}
+
+export function fromAlphaTab(score: model.Score): Song {
+  const meta = {
+    ...emptyMeta(),
+    title: score.title || 'Untitled',
+    subtitle: score.subTitle,
+    artist: score.artist,
+    album: score.album,
+    music: score.music,
+    words: score.words,
+    tabber: score.tab,
+    copyright: score.copyright,
+    notes: score.notices,
+  };
+  const tempo = Math.round(score.tempo) || 120;
+  let lastTempo = tempo;
+  const masterBars: MasterBar[] = score.masterBars.map((m, i) => {
+    const firstBar = score.tracks[0]?.staves[0]?.bars[i];
+    const mb: MasterBar = {
+      num: m.timeSignatureNumerator,
+      den: m.timeSignatureDenominator,
+      key: firstBar ? firstBar.keySignature : m.keySignature,
+    };
+    const ksType = firstBar ? firstBar.keySignatureType : m.keySignatureType;
+    if (ksType === model.KeySignatureType.Minor) mb.minor = true;
+    const t = m.tempoAutomations[0]?.value;
+    if (i > 0 && t && Math.round(t) !== lastTempo) {
+      mb.tempo = Math.round(t);
+      lastTempo = mb.tempo;
+    }
+    if (m.isRepeatStart) mb.repeatStart = true;
+    if (m.repeatCount > 1) mb.repeatEnd = m.repeatCount;
+    if (m.alternateEndings) {
+      const e: number[] = [];
+      for (let b = 0; b < 8; b++) if (m.alternateEndings & (1 << b)) e.push(b + 1);
+      mb.endings = e;
+    }
+    if (m.section) mb.section = m.section.text || m.section.marker;
+    if (m.tripletFeel === model.TripletFeel.Triplet8th) mb.tripletFeel = '8th';
+    else if (m.tripletFeel === model.TripletFeel.Triplet16th) mb.tripletFeel = '16th';
+    if (m.isDoubleBar) mb.doubleBar = true;
+    return mb;
+  });
+
+  const tracks: Track[] = score.tracks.map((t, ti) => convertTrack(t, ti, masterBars.length));
+  return { format: 'ctab', version: 1, meta, tempo, masterBars, tracks };
+}
+
+function convertTrack(t: model.Track, index: number, barCount: number): Track {
+  const staff = t.staves[0];
+  const info = t.playbackInfo;
+  const drums = staff.isPercussion;
+  let kind: TrackKind = 'guitar';
+  if (drums) kind = 'drums';
+  else if ((info.program >= 32 && info.program <= 39) || (staff.tuning.length <= 6 && Math.min(...staff.tuning) < 35 && staff.tuning.length > 0))
+    kind = 'bass';
+
+  const tuning = drums ? DRUM_LANES.map((l) => l.id) : [...staff.tuning];
+  const n = tuning.length;
+  const track: Track = {
+    id: newId(),
+    name: t.name || (drums ? 'Drums' : kind === 'bass' ? 'Bass' : 'Guitar'),
+    kind,
+    tuning,
+    tuningName: drums ? 'Drum Kit' : findPresetName(kind, tuning) ?? (staff.tuningName || undefined),
+    capo: staff.capo,
+    program: drums ? 0 : info.program,
+    volume: Math.max(0, Math.min(1, info.volume / 16)),
+    pan: Math.max(-1, Math.min(1, info.balance / 8 - 1)),
+    mute: info.isMute,
+    solo: info.isSolo,
+    color: toHex(t.color, TRACK_COLORS[index % TRACK_COLORS.length]),
+    view: drums ? 'score' : staff.showTablature && staff.showStandardNotation ? 'both' : staff.showTablature ? 'tab' : 'score',
+    bars: [],
+  };
+
+  let lastDyn: model.DynamicValue | null = null;
+  for (let bi = 0; bi < barCount; bi++) {
+    const ab = staff.bars[bi];
+    const bar: Bar = { voices: [{ beats: [] }] };
+    if (ab) {
+      ab.voices.slice(0, 2).forEach((v, vi) => {
+        const beats: Beat[] = [];
+        for (const b of v.beats) {
+          if (b.isEmpty || b.graceType !== model.GraceType.None) continue;
+          const beat = convertBeat(b, track, n, drums);
+          if (b.dynamics !== lastDyn) {
+            if (lastDyn !== null && DYN[b.dynamics]) beat.dynamics = DYN[b.dynamics];
+            lastDyn = b.dynamics;
+          }
+          beats.push(beat);
+        }
+        bar.voices[vi] = { beats };
+      });
+    }
+    track.bars.push(bar);
+  }
+  return track;
+}
+
+function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean): Beat {
+  const beat: Beat = { duration: DURATION_MAP[b.duration] ?? 4, notes: [] };
+  if (b.dots) beat.dots = Math.min(2, b.dots) as 1 | 2;
+  if (b.tupletNumerator > 1 && b.tupletDenominator > 0 && b.tupletNumerator !== b.tupletDenominator)
+    beat.tuplet = [b.tupletNumerator, b.tupletDenominator];
+  if (b.text) beat.text = b.text;
+  const chordName = b.chord?.name;
+  if (chordName) beat.chord = chordName;
+  if (b.brushType === model.BrushType.BrushUp || b.brushType === model.BrushType.ArpeggioUp) beat.strum = 'up';
+  else if (b.brushType === model.BrushType.BrushDown || b.brushType === model.BrushType.ArpeggioDown) beat.strum = 'down';
+  if (b.pickStroke === model.PickStroke.Up) beat.pick = 'up';
+  else if (b.pickStroke === model.PickStroke.Down) beat.pick = 'down';
+  if (b.tap) beat.technique = 'tap';
+  else if (b.slap) beat.technique = 'slap';
+  else if (b.pop) beat.technique = 'pop';
+  if (b.fade === model.FadeType.FadeIn || b.fade === model.FadeType.VolumeSwell) beat.fadeIn = true;
+  const trem = b.tremoloSpeed as number | null;
+  if (trem === 8 || trem === 16 || trem === 32) beat.tremolo = trem;
+
+  for (const an of b.notes) {
+    let note: Note;
+    if (drums) {
+      const art = an.beat.voice.bar.staff.track.percussionArticulations[an.percussionArticulation];
+      const id = art ? art.outputMidiNumber : an.percussionArticulation;
+      let lane = track.tuning.indexOf(id);
+      if (lane < 0) {
+        track.tuning.push(id);
+        lane = track.tuning.length - 1;
+      }
+      if (beat.notes.some((x) => x.string === lane)) continue;
+      note = { string: lane, fret: 0 };
+    } else {
+      if (an.string < 1 || an.string > n) continue;
+      note = { string: n - an.string, fret: Math.max(0, an.fret) };
+    }
+    if (an.isTieDestination) note.tie = true;
+    if (an.isHammerPullOrigin) note.hammer = true;
+    if (an.slideInType === model.SlideInType.IntoFromBelow) note.slideIn = 'below';
+    else if (an.slideInType === model.SlideInType.IntoFromAbove) note.slideIn = 'above';
+    switch (an.slideOutType) {
+      case model.SlideOutType.Shift:
+        note.slideOut = 'shift';
+        break;
+      case model.SlideOutType.Legato:
+        note.slideOut = 'legato';
+        break;
+      case model.SlideOutType.OutDown:
+      case model.SlideOutType.PickSlideDown:
+        note.slideOut = 'down';
+        break;
+      case model.SlideOutType.OutUp:
+      case model.SlideOutType.PickSlideUp:
+        note.slideOut = 'up';
+        break;
+    }
+    if (an.bendPoints && an.bendPoints.length && an.bendType !== model.BendType.None) {
+      const bend: Bend = {
+        kind: BEND_KINDS[an.bendType] ?? 'bend',
+        points: an.bendPoints.map((p) => ({ offset: p.offset, value: p.value })),
+      };
+      note.bend = bend;
+    }
+    if (an.vibrato !== model.VibratoType.None) note.vibrato = an.vibrato === model.VibratoType.Wide ? 'wide' : 'slight';
+    const harm = {
+      [model.HarmonicType.Natural]: 'natural',
+      [model.HarmonicType.Artificial]: 'artificial',
+      [model.HarmonicType.Pinch]: 'pinch',
+      [model.HarmonicType.Tap]: 'tap',
+      [model.HarmonicType.Semi]: 'semi',
+      [model.HarmonicType.Feedback]: 'feedback',
+    } as Record<number, Note['harmonic']>;
+    if (harm[an.harmonicType]) note.harmonic = harm[an.harmonicType];
+    if (an.isDead) note.dead = true;
+    if (an.isGhost) note.ghost = true;
+    if (an.accentuated === model.AccentuationType.Normal) note.accent = 'normal';
+    else if (an.accentuated === model.AccentuationType.Heavy) note.accent = 'heavy';
+    if (an.isStaccato) note.staccato = true;
+    if (an.isPalmMute || b.isPalmMute) note.palmMute = true;
+    if (an.isLetRing || b.isLetRing) note.letRing = true;
+    if (an.isLeftHandTapped) note.tap = true;
+    if (an.isTrill && !drums) note.trill = an.trillValue - track.tuning[note.string];
+    beat.notes.push(note);
+  }
+  beat.notes.sort((a, c) => a.string - c.string);
+  return beat;
+}

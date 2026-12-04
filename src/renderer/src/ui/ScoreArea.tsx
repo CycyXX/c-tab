@@ -1,0 +1,156 @@
+import { useEffect, useRef } from 'react';
+import { ScoreView } from '../engine/scoreView';
+import { Player } from '../engine/player';
+import { runtime } from '../app/runtime';
+import { getState, setState, useEditor, type EditorState } from '../editor/store';
+import { selectionRange } from '../editor/selection';
+import { setCursor } from '../editor/commands';
+import type { Song } from '../model/types';
+
+function visibleTracks(s: EditorState): number[] {
+  return s.view.multiTrack ? s.song.tracks.map((_, i) => i) : [s.cursor.track];
+}
+
+/** True when only mixer settings (volume, pan, mute, solo) changed: no re-render needed. */
+function mixerOnlyChange(a: Song, b: Song): boolean {
+  if (a.masterBars !== b.masterBars || a.meta !== b.meta || a.tempo !== b.tempo || a.tracks.length !== b.tracks.length) return false;
+  return a.tracks.every((t, i) => {
+    const u = b.tracks[i];
+    return (
+      t === u ||
+      (t.bars === u.bars &&
+        t.tuning === u.tuning &&
+        t.name === u.name &&
+        t.program === u.program &&
+        t.view === u.view &&
+        t.capo === u.capo &&
+        t.color === u.color &&
+        t.kind === u.kind)
+    );
+  });
+}
+
+export function ScoreArea() {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const scroll = scrollRef.current!;
+    const view = new ScoreView(hostRef.current!, overlayRef.current!, scroll);
+    const player = new Player(view);
+    runtime.view = view;
+    runtime.player = player;
+
+    let followCursor = false;
+    const drawOverlay = () => {
+      const s = getState();
+      const rect = view.drawOverlay(s.song, s.cursor, selectionRange(s), true);
+      if (rect && followCursor && !s.play.playing) {
+        followCursor = false;
+        const pad = 50;
+        if (rect.y - pad < scroll.scrollTop) scroll.scrollTop = Math.max(0, rect.y - pad - 60);
+        else if (rect.y + rect.h + pad > scroll.scrollTop + scroll.clientHeight)
+          scroll.scrollTop = rect.y + rect.h + pad - scroll.clientHeight + 60;
+        if (rect.x - pad < scroll.scrollLeft) scroll.scrollLeft = Math.max(0, rect.x - pad);
+        else if (rect.x + rect.w + pad > scroll.scrollLeft + scroll.clientWidth)
+          scroll.scrollLeft = rect.x + rect.w + pad - scroll.clientWidth + 100;
+      }
+    };
+    view.onRendered = () => {
+      drawOverlay();
+      setState({ renderMs: Math.round(view.lastRenderMs) });
+    };
+
+    const render = (s: EditorState) => view.render({ song: s.song, view: s.view, tracks: visibleTracks(s) });
+    render(getState());
+
+    const unsub = useEditor.subscribe((s, prev) => {
+      const tracksChanged = visibleTracks(s).join() !== visibleTracks(prev).join();
+      if (s.song !== prev.song || s.view !== prev.view || tracksChanged) {
+        if (s.song !== prev.song && s.view === prev.view && !tracksChanged && mixerOnlyChange(prev.song, s.song)) {
+          applyMixer(s.song);
+        } else render(s);
+      }
+      if (s.cursor !== prev.cursor || s.anchor !== prev.anchor) {
+        followCursor = true;
+        drawOverlay();
+      }
+    });
+
+    function applyMixer(song: Song) {
+      const score = view.converted?.score;
+      if (!score) return;
+      song.tracks.forEach((t, i) => {
+        const at = score.tracks[i];
+        if (!at) return;
+        view.api.changeTrackVolume([at], t.volume * 1.25);
+        view.api.changeTrackMute([at], t.mute);
+        view.api.changeTrackSolo([at], t.solo);
+        at.playbackInfo.volume = Math.round(t.volume * 16);
+        at.playbackInfo.balance = Math.round((t.pan + 1) * 8);
+      });
+    }
+
+    return () => {
+      unsub();
+      view.destroy();
+      runtime.view = null;
+      runtime.player = null;
+    };
+  }, []);
+
+  const pointFromEvent = (e: React.MouseEvent) => {
+    const host = hostRef.current!.getBoundingClientRect();
+    return { x: e.clientX - host.left, y: e.clientY - host.top };
+  };
+
+  const onMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    const view = runtime.view;
+    if (!view) return;
+    const { x, y } = pointFromEvent(e);
+    const hit = view.hitTest(x, y);
+    if (!hit) return;
+    e.preventDefault();
+    scrollRef.current?.focus();
+    const patch = { track: hit.track, bar: hit.bar, voice: getState().cursor.voice, beat: hit.beat, ...(hit.string !== null ? { string: hit.string } : {}) };
+    setCursor(patch, e.shiftKey);
+    const anchor = e.shiftKey ? getState().anchor : null;
+    const onMove = (ev: MouseEvent) => {
+      const host = hostRef.current!.getBoundingClientRect();
+      const h = view.hitTest(ev.clientX - host.left, ev.clientY - host.top);
+      if (!h) return;
+      const st = getState();
+      if (h.bar === st.cursor.bar && h.beat === st.cursor.beat && h.track === st.cursor.track) return;
+      setState({
+        anchor: anchor ?? st.anchor ?? st.cursor,
+        cursor: { ...st.cursor, track: h.track, bar: h.bar, beat: h.beat },
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const onDoubleClick = (e: React.MouseEvent) => {
+    const view = runtime.view;
+    if (!view) return;
+    const { x, y } = pointFromEvent(e);
+    const hit = view.hitTest(x, y);
+    if (hit && hit.string === null) setState({ dialog: { type: 'bar' } });
+  };
+
+  return (
+    <div className="score-scroll" ref={scrollRef} tabIndex={-1}>
+      <div className="score-page" onMouseDown={onMouseDown} onDoubleClick={onDoubleClick}>
+        <div className="at-host" ref={hostRef} />
+        <div className="overlay" ref={overlayRef} />
+      </div>
+    </div>
+  );
+}
+
