@@ -36,7 +36,7 @@ Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several t
 - **Space** plays from the start of the bar the cursor is in, or pauses. **Ctrl+Space** plays from the cursor's beat. **Ctrl+L** loops the selection, or the current bar.
 - Clicking a bar during playback moves playback to that bar.
 - Each note sounds as you enter it, together with the other notes of its chord. Turn this off with the 🔉 button or Ctrl+Shift+H.
-- **F8 / F9** change the speed (25–200 %). **Ctrl+M** turns the metronome on and off. **Ctrl+Shift+M** turns the count-in on and off.
+- **F8 / F9** change the speed (25–200 %). **C** (or Ctrl+M) turns the metronome on and off. **Ctrl+Shift+M** turns the count-in on and off.
 - The sidebar has mute, solo, volume and pan for each track.
 - **Ref** attaches a recording of your song (mp3/wav/ogg/flac/m4a). It plays in sync with the tab and follows the speed setting without changing pitch. Set the offset to where bar 1 starts. The crossfader balances recording and tab.
 - The built-in SoundFont is small. For better sounds, load any GM SoundFont (.sf2/.sf3, for example GeneralUser GS) in **Preferences** (Ctrl+,).
@@ -80,7 +80,7 @@ Press F1 or `?` in the app for the full list.
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 | Play from the current bar / pause, play from cursor, loop | Space, Ctrl+Space, Ctrl+L |
 | Hear notes while editing on/off | Ctrl+Shift+H |
-| Metronome, count-in, slower / faster | Ctrl+M, Ctrl+Shift+M, F8 / F9 |
+| Metronome, count-in, slower / faster | C, Ctrl+Shift+M, F8 / F9 |
 | Tab + notation / tab / notation | Alt+1 / 2 / 3 |
 | Page / horizontal layout, all tracks | Alt+4 / 5, Alt+M |
 | Zoom | Ctrl+= / Ctrl+− / Ctrl+0 |

@@ -126,7 +126,7 @@ export function buildMenu(win: BrowserWindow, recent: string[]): Menu {
         item('Stop', 'play.stop', 'Esc'),
         item('Loop Selection', 'play.loop', 'Ctrl+L'),
         sep,
-        item('Metronome', 'play.metronome', 'Ctrl+M'),
+        item('Metronome', 'play.metronome', 'C'),
         item('Count-in', 'play.countIn', 'Ctrl+Shift+M'),
         item('Hear Notes While Editing', 'play.preview', 'Ctrl+Shift+H'),
         sep,

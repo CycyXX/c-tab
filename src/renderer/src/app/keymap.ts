@@ -110,6 +110,7 @@ export const BINDINGS: Binding[] = [
   { keys: 'Space', command: 'play.toggle' },
   { keys: 'Ctrl+Space', command: 'play.fromCursor' },
   { keys: 'Ctrl+L', command: 'play.loop' },
+  { keys: 'C', command: 'play.metronome' },
   { keys: 'Ctrl+M', command: 'play.metronome' },
   { keys: 'Ctrl+Shift+M', command: 'play.countIn' },
   { keys: 'Ctrl+Shift+H', command: 'play.preview' },

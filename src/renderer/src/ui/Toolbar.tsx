@@ -87,7 +87,7 @@ export function Toolbar() {
         <Btn label="▶|" title="Play from cursor" command="play.fromCursor" />
         <Btn label="⏹" title="Stop" command="play.stop" />
         <Btn label="⟲" title="Loop selection (or bar)" command="play.loop" active={play.loop} />
-        <Btn label="Metro" title="Metronome" command="play.metronome" active={play.metronome} className="text" />
+        <Btn label="Metro" title="Metronome (C)" command="play.metronome" active={play.metronome} className="text" />
         <Btn label="1-2-3" title="Count-in" command="play.countIn" active={play.countIn} className="text" />
         <Btn label="🔉" title="Hear notes while editing (Ctrl+Shift+H)" command="play.preview" active={play.preview} />
         <label className="speed" title="Playback speed (F8 slower / F9 faster)">
