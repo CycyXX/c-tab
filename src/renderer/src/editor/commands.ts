@@ -165,6 +165,9 @@ export function clearSelection() {
 // ---------------------------------------------------------------------------------------
 // Note entry
 
+/** Hooks the app sets so editing stays independent of audio. */
+export const editorHooks: { noteEntered: ((c: Cursor) => void) | null } = { noteEntered: null };
+
 let lastDigit: { key: string; time: number; value: number } | null = null;
 
 /** Types a fret digit at the cursor. Two digits typed quickly form a two-digit fret. */
@@ -206,6 +209,7 @@ export function setFret(fret: number, mergeKey?: string) {
     },
     { mergeKey: mergeKey ?? `fret:${Math.random()}` },
   );
+  editorHooks.noteEntered?.(s().cursor);
 }
 
 /** Removes the note under the cursor, or the selected beats' notes. */

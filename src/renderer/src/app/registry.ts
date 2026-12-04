@@ -173,6 +173,16 @@ export const COMMANDS: Record<string, CommandDef> = {
   },
   'play.metronome': { label: 'Metronome', group: 'Playback', run: () => setPlay({ metronome: !getState().play.metronome }) },
   'play.countIn': { label: 'Count-in', group: 'Playback', run: () => setPlay({ countIn: !getState().play.countIn }) },
+  'play.preview': {
+    label: 'Hear notes while editing',
+    group: 'Playback',
+    run: () => {
+      const preview = !getState().play.preview;
+      setPlay({ preview });
+      setState({ status: preview ? 'Notes play as you enter them' : 'Note preview off' });
+      void window.ctab.getSettings().then((st) => window.ctab.setSettings({ ...st, notePreview: preview }));
+    },
+  },
   'play.speed': { label: 'Playback speed', group: 'Playback', run: (v) => setPlay({ speed: Number(v) }) },
   'play.slower': {
     label: 'Slower',

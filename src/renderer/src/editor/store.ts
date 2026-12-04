@@ -34,6 +34,8 @@ export interface PlayState {
   loop: boolean;
   metronome: boolean;
   countIn: boolean;
+  /** Play each note as it is entered. */
+  preview: boolean;
   speed: number;
   /** Seconds, for display. */
   time: number;
@@ -95,7 +97,7 @@ export const useEditor = create<EditorState>()(() => ({
   anchor: null,
   input: { duration: 8, dots: 0 },
   view: { layout: 'page', zoom: 1, multiTrack: false, fretboard: true, staff: null },
-  play: { playing: false, ready: false, loop: false, metronome: false, countIn: false, speed: 1, time: 0, endTime: 0 },
+  play: { playing: false, ready: false, loop: false, metronome: false, countIn: false, preview: true, speed: 1, time: 0, endTime: 0 },
   dialog: null,
   status: '',
   undoStack: [],

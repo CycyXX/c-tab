@@ -1,6 +1,8 @@
 import * as alphaTab from '@coderline/alphatab';
 import { getState, setState } from '../editor/store';
 import { selectionRange } from '../editor/selection';
+import { editorHooks } from '../editor/commands';
+import type { Cursor } from '../editor/store';
 import type { ScoreView } from './scoreView';
 
 /**
@@ -16,6 +18,8 @@ export class Player {
   private syncTimer = 0;
   /** Play requested while the MIDI was being regenerated after an edit. */
   private pendingPlay: (() => void) | null = null;
+  /** Note just entered, played once the re-rendered score has reached the synthesizer. */
+  private pendingPreview: { cursor: Cursor; time: number } | null = null;
 
   constructor(private readonly view: ScoreView) {
     const api = view.api;
@@ -39,6 +43,36 @@ export class Player {
       if (p) setTimeout(p, 0);
     });
     this.applyOptions();
+    editorHooks.noteEntered = (c) => this.queuePreview(c);
+    view.onScoreLoaded = () => this.playPreview();
+  }
+
+  // ------------------------------------------------------------------ note preview
+
+  private queuePreview(cursor: Cursor) {
+    const { play } = getState();
+    if (!play.preview || play.playing || !play.ready) return;
+    this.pendingPreview = { cursor: { ...cursor }, time: performance.now() };
+  }
+
+  /**
+   * Plays the beat under the cursor (the new note with the rest of its chord). It runs right
+   * after the score is handed to alphaTab: loading the new MIDI stops any sound, and the
+   * synthesizer handles the two requests in order.
+   */
+  private playPreview() {
+    const p = this.pendingPreview;
+    this.pendingPreview = null;
+    if (!p || performance.now() - p.time > 1000) return;
+    if (this.api.playerState === alphaTab.synth.PlayerState.Playing) return;
+    const { cursor: c } = p;
+    const beat = this.view.atBeat(c.track, c.bar, c.voice, c.beat);
+    if (!beat || beat.notes.length === 0) return;
+    try {
+      this.api.playBeat(beat);
+    } catch (e) {
+      console.warn('Note preview failed', e);
+    }
   }
 
   get api() {
@@ -61,8 +95,16 @@ export class Player {
       setState({ status: 'Preparing playback…' });
       return;
     }
-    if (getState().play.loop) this.applyLoopRange();
-    this.api.playPause();
+    if (this.api.playerState === alphaTab.synth.PlayerState.Playing) {
+      this.api.pause();
+      return;
+    }
+    const st = getState();
+    const cache = this.api.tickCache;
+    const mb = this.view.converted?.score.masterBars[st.cursor.bar];
+    if (cache && mb) this.api.tickPosition = cache.getMasterBarStart(mb);
+    if (st.play.loop) this.applyLoopRange();
+    this.api.play();
   }
 
   stop() {
@@ -85,6 +127,18 @@ export class Player {
     }
     if (getState().play.loop) this.applyLoopRange();
     this.api.play();
+  }
+
+  /** During playback: continue from the start of the cursor's bar (or the selection's first bar). */
+  jumpToCursorBar() {
+    if (this.api.playerState !== alphaTab.synth.PlayerState.Playing || this.view.busy) return;
+    const st = getState();
+    const r = selectionRange(st);
+    const mb = this.view.converted?.score.masterBars[r ? r.start.bar : st.cursor.bar];
+    const cache = this.api.tickCache;
+    if (!mb || !cache) return;
+    if (st.play.loop) this.applyLoopRange();
+    this.api.tickPosition = cache.getMasterBarStart(mb);
   }
 
   /** Loops the selection (or the bar at the cursor). */

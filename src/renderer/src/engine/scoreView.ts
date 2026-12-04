@@ -60,6 +60,8 @@ export class ScoreView {
   private renderStart = 0;
   lastRenderMs = 0;
   onRendered: (() => void) | null = null;
+  /** Called right after a new score (and its MIDI) has been handed to alphaTab. */
+  onScoreLoaded: (() => void) | null = null;
 
   constructor(
     private readonly host: HTMLElement,
@@ -137,6 +139,7 @@ export class ScoreView {
     this.renderedTracks = tracks;
     this.lastOptionsKey = optionsKey;
     this.api.renderScore(converted.score, tracks);
+    this.onScoreLoaded?.();
   }
 
   private afterRender() {

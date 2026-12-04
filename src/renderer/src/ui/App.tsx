@@ -7,7 +7,7 @@ import { handleKeyDown } from '../app/keymap';
 import { runCommand } from '../app/registry';
 import { checkRecovery, openBytes, startAutosave, windowTitle } from '../app/files';
 import { runtime } from '../app/runtime';
-import { getState, isDirty, useEditor } from '../editor/store';
+import { getState, isDirty, setState, useEditor } from '../editor/store';
 import { ScoreArea } from './ScoreArea';
 import { Palette, Toolbar } from './Toolbar';
 import { Sidebar } from './Sidebar';
@@ -96,6 +96,7 @@ export function App() {
 
     // Custom SoundFont from the preferences.
     void window.ctab.getSettings().then(async (settings) => {
+      if (settings.notePreview === false) setState({ play: { ...getState().play, preview: false } });
       const sf = settings.soundFont;
       if (typeof sf === 'string') {
         const f = await window.ctab.readFile(sf);

@@ -131,6 +131,8 @@ export function ScoreArea() {
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      // While playing, a click moves playback to the clicked (or first selected) bar.
+      runtime.player?.jumpToCursorBar();
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
