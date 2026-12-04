@@ -3,3 +3,6 @@ out/
 dist/
 release/
 *.log
+# Copied from @coderline/alphatab by its Vite plugin at build time
+src/renderer/public/font/
+src/renderer/public/soundfont/
