@@ -1,0 +1,90 @@
+# C-Tab
+
+A keyboard-driven tab and notation editor for guitar (6/7/8 strings), bass (4/5/6 strings) and drums.
+Notes are entered as tab and shown as standard notation at the same time, and the song plays back so you can compare it with your recording.
+
+## Running
+
+```
+npm install
+npm run dev        # start the app with hot reload
+npm test           # unit tests
+npm run typecheck
+npm run dist       # build the Windows installer into release/
+```
+
+`npm run dist` creates `release/C-Tab-Setup-<version>.exe`. The installer registers `.ctab` files, so double-clicking a song opens it in C-Tab.
+
+## Writing a song
+
+1. **File → New** (Ctrl+N) and pick a template, for example *Metal: 2× 7-string + 5-string bass + drums*. You can also add tracks later with **+ Add** in the sidebar.
+2. Double-click a track (or press F7) to set its strings, tuning (presets or any pitch per string), capo, sound and staff view. When you change the tuning of a track that already has notes, you choose whether to keep the pitches (notes are re-fretted) or keep the frets.
+3. Press F5 to set the title, artist, tempo and other song details.
+4. Move with the arrow keys and type fret numbers. Two digits typed quickly make one fret (1, 2 → 12). Choose the duration first with Ctrl+1…7 or + / −.
+5. If a bar is too short or too long, it is marked and the status bar warns you. Notes that overflow move on into the next bar, tied across the barline.
+6. Press F6 for bar properties: time signature, key, tempo change, repeats and their count, alternate endings, section name and triplet feel. Time and key changes carry forward until the next change.
+
+Every command is also in the menus, the effect palette (its buttons light up for the note under the cursor) and the clickable fretboard at the bottom (Alt+F).
+
+### Copy and paste
+Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several tracks, whole bars are selected.
+- **Ctrl+V** overwrites at the cursor. **Ctrl+Shift+V** inserts.
+- **Ctrl+D** repeats the selection, or the current bar if nothing is selected.
+- When you paste into a track with a different tuning or string count, the pitches are kept and the notes are re-fretted. Guitar pasted into a bass track moves an octave down, so a 7-string riff lands on the low B of a 5-string bass.
+
+### Playback
+- **Space** plays and pauses. **Ctrl+Space** plays from the cursor. **Ctrl+L** loops the selection, or the current bar.
+- **F8 / F9** change the speed (25–200 %). **Ctrl+M** turns the metronome on and off. **Ctrl+Shift+M** turns the count-in on and off.
+- The sidebar has mute, solo, volume and pan for each track.
+- **Ref** attaches a recording of your song (mp3/wav/ogg/flac/m4a). It plays in sync with the tab and follows the speed setting without changing pitch. Set the offset to where bar 1 starts. The crossfader balances recording and tab.
+- The built-in SoundFont is small. For better sounds, load any GM SoundFont (.sf2/.sf3, for example GeneralUser GS) in **Preferences** (Ctrl+,).
+
+### Files
+- `.ctab` is readable JSON. The song is autosaved every 30 s and offered for recovery after a crash.
+- **Import Guitar Pro** (Ctrl+I): .gp3, .gp4, .gp5, .gpx, .gp
+- **Export MIDI**
+- **Print / PDF** (Ctrl+P): the current track or all tracks, portrait or landscape
+
+## Keyboard shortcuts
+
+Press F1 or `?` in the app for the full list.
+
+| Action | Keys |
+|---|---|
+| Move beat / string / bar | ← → / ↑ ↓ / Ctrl+← → |
+| Previous / next track | Ctrl+↑ ↓ |
+| Start / end of bar, song | Home / End, Ctrl+Home / Ctrl+End |
+| Fret | 0–9 |
+| Duration whole … 64th | Ctrl+1 … Ctrl+7, or + / − |
+| Dot, triplet, tuplet… | `.`, T, Shift+T |
+| Rest, fill bar with rests | R, Shift+R |
+| Voice 1 / 2 | Alt+V |
+| Tie | Shift+L |
+| Hammer-on/pull-off, slide, bend | H, S, B |
+| Vibrato, wide vibrato | V, Shift+V |
+| Palm mute, let ring | P, L |
+| Dead, ghost, tap | X, G, Shift+P |
+| Accent, heavy accent, staccato | A, Shift+A, Shift+S |
+| Natural / pinch harmonic | N, Shift+N |
+| Text, chord name, dynamics | Shift+X, Shift+C, D |
+| Strum down / up, pick up / down, tremolo | Ctrl+Shift+D / U, U / Shift+U, Shift+O |
+| Move note to the neighbouring string, same pitch | Alt+↑ ↓ |
+| Transpose by a semitone / an octave | Ctrl+Shift+↑ ↓ / Shift+PgUp PgDn |
+| Delete note / delete beat / insert beat | Del / Ctrl+Del / Insert |
+| Insert bar / append bar / delete bar | Ctrl+Insert / Ctrl+Shift+Enter / Ctrl+Shift+Del |
+| Repeat start / end, section marker | Ctrl+Shift+R / Ctrl+Alt+R, Shift+M |
+| Bar, track, song properties | F6, F7, F5 |
+| Copy, cut, paste, paste-insert, duplicate | Ctrl+C, X, V, Shift+V, D |
+| Undo / redo | Ctrl+Z / Ctrl+Y |
+| Play, play from cursor, loop | Space, Ctrl+Space, Ctrl+L |
+| Metronome, count-in, slower / faster | Ctrl+M, Ctrl+Shift+M, F8 / F9 |
+| Tab + notation / tab / notation | Alt+1 / 2 / 3 |
+| Page / horizontal layout, all tracks | Alt+4 / 5, Alt+M |
+| Zoom | Ctrl+= / Ctrl+− / Ctrl+0 |
+
+## Limitations
+- Grace notes in imported Guitar Pro files are skipped.
+- Editing during playback stops playback.
+
+## Credits
+Rendering, playback and Guitar Pro import use [alphaTab](https://www.alphatab.net/) (MPL-2.0).

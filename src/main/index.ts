@@ -102,6 +102,10 @@ function createWindow() {
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else void win.loadURL('app://ctab/index.html');
 
+  // A song given on the command line (double-click in Explorer) opens once the UI is up.
+  const initial = fileArg(process.argv);
+  if (initial) win.webContents.once('did-finish-load', () => setTimeout(() => openInWindow(initial), 500));
+
   setupAutomation(win);
 }
 
@@ -177,7 +181,10 @@ function registerIpc() {
   });
 
   ipcMain.handle('file:pdf', async (_e, options: PdfOptions, suggestedName: string) => {
-    const r = await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: FILTERS.pdf });
+    // CTAB_PDF_OUT: automation hook that skips the save dialog.
+    const r = process.env.CTAB_PDF_OUT
+      ? { canceled: false, filePath: process.env.CTAB_PDF_OUT }
+      : await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: FILTERS.pdf });
     if (r.canceled || !r.filePath) return null;
     const pdf = await win!.webContents.printToPDF({
       landscape: options.landscape ?? false,
@@ -233,6 +240,29 @@ function registerIpc() {
     await writeSettings({ ...readSettings(), app: appSettings });
   });
 }
+
+const OPENABLE = new Set(['.ctab', '.gp', '.gpx', '.gp5', '.gp4', '.gp3', '.gtp']);
+
+function fileArg(argv: string[]): string | null {
+  for (const a of argv.slice(1)) {
+    if (!a.startsWith('-') && OPENABLE.has(extname(a).toLowerCase()) && existsSync(a)) return a;
+  }
+  return null;
+}
+
+function openInWindow(path: string) {
+  win?.webContents.send('menu', 'file.openPath', path);
+}
+
+// One window: a second launch (another file double-clicked) hands its file to the first.
+if (!process.env.CTAB_EVAL && !process.env.CTAB_SCREENSHOT && !app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', (_e, argv) => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  const f = fileArg(argv);
+  if (f) openInWindow(f);
+});
 
 app.whenReady().then(() => {
   const root = normalize(join(here, '../renderer'));

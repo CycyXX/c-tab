@@ -772,7 +772,16 @@ body.printing .at-cursors {
     width: auto !important;
     box-shadow: none !important;
   }
+  /* alphaTab places every system absolutely; let them flow so pages break between systems. */
+  .at-surface {
+    height: auto !important;
+    width: auto !important;
+  }
   .at-surface > div {
+    position: relative !important;
+    top: auto !important;
+    display: block !important;
     break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
