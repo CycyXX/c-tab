@@ -140,6 +140,21 @@ describe('bars', () => {
     const mbs = getState().song.masterBars;
     expect([mbs[0].num, mbs[1].num, mbs[2].num, mbs[3].num]).toEqual([4, 7, 7, 7]);
   });
+  it('toggles a line break on the cursor bar and passes it to alphaTab', () => {
+    cmd.toggleLineBreak(); // bar 1: always starts a line, nothing to do
+    expect(getState().song.masterBars[0].lineBreak).toBeUndefined();
+    cmd.setCursor({ bar: 2 });
+    cmd.toggleLineBreak();
+    expect(getState().song.masterBars[2].lineBreak).toBe(true);
+    const { score } = toAlphaTab(getState().song, new Settings());
+    expect([...(score.tracks[1].lineBreaks ?? [])]).toEqual([2]);
+    // Duplicating the bar does not repeat the break.
+    clip.duplicate();
+    expect(getState().song.masterBars[3].lineBreak).toBeUndefined();
+    cmd.setCursor({ bar: 2 });
+    cmd.toggleLineBreak();
+    expect(getState().song.masterBars[2].lineBreak).toBeUndefined();
+  });
   it('inserts and deletes bars in all tracks', () => {
     cmd.insertBarBefore();
     expect(getState().song.masterBars.length).toBe(5);

@@ -148,6 +148,7 @@ export function Palette() {
   const isRest = !!beat && beat.notes.length === 0;
   const anyPm = !!beat?.notes.some((n) => n.palmMute);
   const anyLr = !!beat?.notes.some((n) => n.letRing);
+  const lineBreak = useEditor((s) => !!s.song.masterBars[s.cursor.bar]?.lineBreak);
 
   return (
     <div className="palette">
@@ -196,6 +197,7 @@ export function Palette() {
         <Btn label="Bar…" title="Bar properties: time, key, tempo, repeats, section" command="bar.properties" className="text" />
         <Btn label="𝄆" title="Repeat start" command="bar.repeatStart" />
         <Btn label="𝄇" title="Repeat end" command="bar.repeatEnd" />
+        <Btn label="↵" title="Line break: this bar starts a new line (Enter)" command="bar.lineBreak" active={lineBreak} />
         <Btn label="+Bar" title="Insert bar" command="bar.insert" className="text" />
         <Btn label="−Bar" title="Delete bar" command="bar.delete" className="text" />
       </div>

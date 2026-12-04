@@ -23,6 +23,7 @@ npm run dist       # build the Windows installer into release/
 4. Move with the arrow keys and type fret numbers. Two digits typed quickly make one fret (1, 2 → 12). Choose the duration first with Ctrl+1…7 or + / −.
 5. If a bar is too short or too long, it is marked and the status bar warns you. Notes that overflow move on into the next bar, tied across the barline.
 6. Press F6 for bar properties: time signature, key, tempo change, repeats and their count, alternate endings, section name and triplet feel. Time and key changes carry forward until the next change.
+7. Press **Enter** to start a new line at the bar under the cursor, and Enter again to remove it. Lines without a break of yours are filled automatically. Breaks are saved with the song and used for print and PDF.
 
 Every command is also in the menus, the effect palette (its buttons light up for the note under the cursor) and the clickable fretboard at the bottom (Alt+F).
 
@@ -75,6 +76,7 @@ Press F1 or `?` in the app for the full list.
 | Delete note / delete beat / insert beat | Del / Ctrl+Del / Insert |
 | Insert bar / append bar / delete bar | Ctrl+Insert / Ctrl+Shift+Enter / Ctrl+Shift+Del |
 | Repeat start / end, section marker | Ctrl+Shift+R / Ctrl+Alt+R, Shift+M |
+| Line break (bar starts a new line) | Enter |
 | Bar, track, song properties | F6, F7, F5 |
 | Copy, cut, paste, paste-insert, duplicate | Ctrl+C, X, V, Shift+V, D |
 | Undo / redo | Ctrl+Z / Ctrl+Y |

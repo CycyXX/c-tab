@@ -85,6 +85,7 @@ export function buildMenu(win: BrowserWindow, recent: string[]): Menu {
         item('Toggle Repeat Start', 'bar.repeatStart', 'Ctrl+Shift+R'),
         item('Toggle Repeat End', 'bar.repeatEnd', 'Ctrl+Alt+R'),
         item('Toggle Double Bar', 'bar.doubleBar'),
+        item('Toggle Line Break', 'bar.lineBreak', 'Enter'),
         item('Section Marker…', 'bar.section', 'Shift+M'),
       ],
     },

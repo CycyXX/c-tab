@@ -82,6 +82,11 @@ export function fromAlphaTab(score: model.Score): Song {
     return mb;
   });
 
+  // Forced line breaks (Guitar Pro / alphaTex); any track's break applies to the song.
+  for (const t of score.tracks) t.lineBreaks?.forEach((i) => {
+    if (i > 0 && i < masterBars.length) masterBars[i].lineBreak = true;
+  });
+
   const tracks: Track[] = score.tracks.map((t, ti) => convertTrack(t, ti, masterBars.length));
   return { format: 'ctab', version: 1, meta, tempo, masterBars, tracks };
 }

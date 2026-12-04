@@ -682,6 +682,19 @@ export function toggleDoubleBar() {
   updateMasterBars('Double bar', { doubleBar: !st.song.masterBars[st.cursor.bar].doubleBar });
 }
 
+/** Enter: the bar at the cursor starts a new line (or no longer does). */
+export function toggleLineBreak() {
+  const st = s();
+  const bar = st.cursor.bar;
+  if (bar === 0) {
+    setState({ status: 'The first bar always starts a line' });
+    return;
+  }
+  const on = !st.song.masterBars[bar].lineBreak;
+  updateMasterBars('Line break', { lineBreak: on }, bar, bar);
+  setState({ status: on ? `Bar ${bar + 1} starts a new line` : `Line break before bar ${bar + 1} removed` });
+}
+
 export function setSection(name: string) {
   const st = s();
   updateMasterBars('Section', { section: name.trim() || undefined }, st.cursor.bar, st.cursor.bar);

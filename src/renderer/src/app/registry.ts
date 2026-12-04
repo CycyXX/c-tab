@@ -138,6 +138,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'bar.repeatStart': { label: 'Repeat start', group: 'Bars', run: cmd.toggleRepeatStart },
   'bar.repeatEnd': { label: 'Repeat end', group: 'Bars', run: cmd.toggleRepeatEnd },
   'bar.doubleBar': { label: 'Double bar line', group: 'Bars', run: cmd.toggleDoubleBar },
+  'bar.lineBreak': { label: 'Line break (bar starts a new line)', group: 'Bars', run: cmd.toggleLineBreak },
   'bar.section': { label: 'Section marker…', group: 'Bars', run: open({ type: 'text', field: 'section' }) },
 
   // Tracks

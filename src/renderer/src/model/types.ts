@@ -97,6 +97,8 @@ export interface MasterBar {
   section?: string;
   tripletFeel?: '8th' | '16th';
   doubleBar?: boolean;
+  /** This bar starts a new line (page layout). Ignored on the first bar. */
+  lineBreak?: boolean;
 }
 
 export type TrackKind = 'guitar' | 'bass' | 'drums';

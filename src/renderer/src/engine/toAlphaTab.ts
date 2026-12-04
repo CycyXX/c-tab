@@ -90,8 +90,14 @@ export function toAlphaTab(song: Song, settings: Settings): ConvertedScore {
   const barsOf: model.Bar[][] = [];
   let nextChannel = 0;
 
+  const lineBreaks = new Set<number>();
+  song.masterBars.forEach((mb, i) => {
+    if (mb.lineBreak && i > 0) lineBreaks.add(i);
+  });
+
   song.tracks.forEach((track, ti) => {
     const t = new model.Track();
+    if (lineBreaks.size) t.lineBreaks = new Set(lineBreaks);
     t.name = track.name;
     t.shortName = track.name.slice(0, 6);
     t.color = hexColor(track.color);

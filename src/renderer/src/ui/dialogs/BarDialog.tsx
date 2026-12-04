@@ -54,6 +54,7 @@ export function BarDialog() {
   const [section, setSection] = useState(mb.section ?? '');
   const [feel, setFeel] = useState(mb.tripletFeel ?? '');
   const [doubleBar, setDoubleBar] = useState(!!endMb.doubleBar);
+  const [lineBreak, setLineBreak] = useState(!!mb.lineBreak);
 
   const onOk = () => {
     const all: Partial<MasterBar> = { tripletFeel: (feel || undefined) as MasterBar['tripletFeel'] };
@@ -71,6 +72,7 @@ export function BarDialog() {
         endings,
         section: section.trim() || undefined,
         tempo: from > 0 && tempoChange ? tempo : undefined,
+        lineBreak: from > 0 && lineBreak,
       },
       last: { repeatEnd: repeatEnd > 1 ? repeatEnd : 0, doubleBar },
       songTempo: from === 0 ? tempo : undefined,
@@ -196,6 +198,11 @@ export function BarDialog() {
         <Field label="Bar line">
           <label className="check">
             <input type="checkbox" checked={doubleBar} onChange={(e) => setDoubleBar(e.target.checked)} /> double bar line at the end
+          </label>
+        </Field>
+        <Field label="Layout">
+          <label className="check">
+            <input type="checkbox" checked={lineBreak} disabled={from === 0} onChange={(e) => setLineBreak(e.target.checked)} /> start a new line at this bar (Enter)
           </label>
         </Field>
       </div>

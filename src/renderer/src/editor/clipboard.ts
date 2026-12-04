@@ -127,7 +127,12 @@ function pasteBars(c0: BarsClip, insert: boolean, at?: number) {
     const start = at ?? c.bar;
     if (insert) insertMasterBars(song as Song, start, n);
     else ensureBarCount(song as Song, start + n);
-    for (let i = 0; i < n; i++) song.masterBars[start + i] = clone(c0.masterBars[i]);
+    for (let i = 0; i < n; i++) {
+      const mb = clone(c0.masterBars[i]);
+      if (song.masterBars[start + i]?.lineBreak && !insert) mb.lineBreak = true;
+      else delete mb.lineBreak;
+      song.masterBars[start + i] = mb;
+    }
     c0.tracks.forEach((src, k) => {
       const ti = c.track + k;
       if (ti >= song.tracks.length) return;
