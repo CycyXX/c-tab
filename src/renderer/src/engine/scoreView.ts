@@ -4,6 +4,8 @@ import type { Song } from '../model/types';
 import type { Cursor, ViewState } from '../editor/store';
 import type { Range } from '../editor/selection';
 import { toAlphaTab, type BeatRef, type ConvertedScore } from './toAlphaTab';
+import { installMasterFx } from './masterFx';
+import { loadInitialSoundFont } from './soundFont';
 
 type Bounds = { x: number; y: number; w: number; h: number };
 
@@ -69,6 +71,8 @@ export class ScoreView {
     scrollElement: HTMLElement,
   ) {
     const base = document.baseURI;
+    // Must run before alphaTab creates its AudioContext.
+    installMasterFx();
     this.api = new alphaTab.AlphaTabApi(host, {
       core: {
         fontDirectory: new URL('font/', base).href,
@@ -88,7 +92,7 @@ export class ScoreView {
       player: {
         enablePlayer: true,
         playerMode: alphaTab.PlayerMode.EnabledSynthesizer,
-        soundFont: new URL('soundfont/sonivox.sf2', base).href,
+        // No soundFont URL: the bank is loaded below, so it can be corrected first (soundFont.ts).
         scrollElement,
         enableCursor: true,
         enableAnimatedBeatCursor: true,
@@ -98,6 +102,17 @@ export class ScoreView {
     } as unknown as alphaTab.Settings);
     this.api.postRenderFinished.on(() => this.afterRender());
     this.api.error.on((e) => console.error('[alphaTab]', e));
+    // Load the SoundFont once the synthesizer (worker and audio output) is up. Not on the api's
+    // playerReady: that only fires after a SoundFont has been loaded.
+    let soundFontRequested = false;
+    const loadSoundFont = () => {
+      if (soundFontRequested) return;
+      soundFontRequested = true;
+      void loadInitialSoundFont(this.api);
+    };
+    const synth = this.api.player;
+    if (synth?.isReady) loadSoundFont();
+    else synth?.ready.on(loadSoundFont);
     this.api.customScrollHandler = this.playbackOnlyScrolling();
   }
 

@@ -6,4 +6,6 @@ release/
 # Copied from @coderline/alphatab by its Vite plugin at build time
 src/renderer/public/font/
 src/renderer/public/soundfont/
+# Downloaded by scripts/fetch-soundfont.mjs (too large to commit)
+src/renderer/public/sounds/*.sf3
 electron.vite.config.ts.*.mjs

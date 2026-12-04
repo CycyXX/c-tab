@@ -4,6 +4,7 @@ import { selectionRange } from '../editor/selection';
 import { editorHooks } from '../editor/commands';
 import type { Cursor } from '../editor/store';
 import type { ScoreView } from './scoreView';
+import { barSpans, humanizeMidi, isHumanizeEnabled } from './humanize';
 
 /**
  * Playback: wraps alphaTab's synthesizer and keeps an optional reference recording
@@ -37,6 +38,17 @@ export class Player {
       if (e.isSeek) this.syncReference(true);
     });
     api.playerFinished.on(() => this.audio?.pause());
+    // Fired with the generated MIDI before it reaches the synthesizer.
+    api.midiLoad.on((file) => {
+      const score = api.score;
+      const lookup = api.tickCache;
+      if (!isHumanizeEnabled() || !score || !lookup) return;
+      try {
+        humanizeMidi(file, score, barSpans(lookup));
+      } catch (e) {
+        console.warn('Humanize failed', e);
+      }
+    });
     api.midiLoaded.on(() => {
       const p = this.pendingPlay;
       this.pendingPlay = null;

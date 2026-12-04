@@ -15,6 +15,8 @@ npm run dist       # build the Windows installer into release/
 
 `npm run dist` creates `release/C-Tab-Setup-<version>.exe`. The installer registers `.ctab` files, so double-clicking a song opens it in C-Tab.
 
+The first `npm run dev`, `build` or `dist` downloads the built-in SoundFont (MuseScore_General.sf3, ~40 MB) into `src/renderer/public/sounds/`. It is too large to commit, so it is cached there and checked against a SHA-256 checksum. If the download fails, the app falls back to alphaTab's small Sonivox bank.
+
 ## Writing a song
 
 1. **File → New** (Ctrl+N) and pick a template, for example *Metal: 2× 7-string + 5-string bass + drums*. You can also add tracks later with **+ Add** in the sidebar.
@@ -40,7 +42,9 @@ Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several t
 - **F8 / F9** change the speed (25–200 %). **C** (or Ctrl+M) turns the metronome on and off. **Ctrl+Shift+M** turns the count-in on and off.
 - The sidebar has mute, solo, volume and pan for each track.
 - **Ref** attaches a recording of your song (mp3/wav/ogg/flac/m4a). It plays in sync with the tab and follows the speed setting without changing pitch. Set the offset to where bar 1 starts. The crossfader balances recording and tab.
-- The built-in SoundFont is small. For better sounds, load any GM SoundFont (.sf2/.sf3, for example GeneralUser GS) in **Preferences** (Ctrl+,).
+- The built-in sound bank is MuseScore General. You can load any other GM SoundFont (.sf2/.sf3) in **Preferences** (Ctrl+,).
+- Playback adds a room reverb, set with the **Reverb** slider in Preferences (it does not affect the reference recording). A gentle compressor and a limiter keep the mix together and stop clipping.
+- **Humanize** (on by default, in Preferences) plays the tab more like a person: small variations in timing and loudness, stronger notes on the beat, softer upstrokes and palm mutes, and chords strummed across the strings. Each song always plays back with the same variations. MIDI export is not humanized.
 
 ### Files
 - `.ctab` is readable JSON. The song is autosaved every 30 s and offered for recovery after a crash.
@@ -93,3 +97,4 @@ Press F1 or `?` in the app for the full list.
 
 ## Credits
 Rendering, playback and Guitar Pro import use [alphaTab](https://www.alphatab.net/) (MPL-2.0).
+The built-in sound bank is MuseScore_General 0.2 (MIT), based on FluidR3 by Frank Wen and FluidR3Mono by Michael Cowgill, adapted by S. Christian Collins. See `src/renderer/public/sounds/MuseScore_General_License.md`.

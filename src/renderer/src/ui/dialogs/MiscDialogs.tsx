@@ -6,6 +6,9 @@ import { COMMANDS } from '../../app/registry';
 import { fileNew, recover } from '../../app/files';
 import { printScore } from '../../app/print';
 import { runtime } from '../../app/runtime';
+import { getReverb, setReverb } from '../../engine/masterFx';
+import { isHumanizeEnabled, setHumanize } from '../../engine/humanize';
+import { loadBuiltInSoundFont, loadSoundFontBytes } from '../../engine/soundFont';
 import type { NewTrackOptions } from '../../model/factory';
 import type { Bend, BendKind, Dynamic, SongMeta } from '../../model/types';
 import { Dialog, Field, closeDialog } from './Dialog';
@@ -552,31 +555,66 @@ export function RecoverDialog({ json }: { json: string }) {
   );
 }
 
+async function saveSetting(key: string, value: unknown) {
+  const settings = await window.ctab.getSettings();
+  await window.ctab.setSettings({ ...settings, [key]: value });
+}
+
+let reverbSaveTimer = 0;
+
 export function PreferencesDialog() {
   const [msg, setMsg] = useState('');
+  const [reverb, setReverbState] = useState(Math.round(getReverb() * 100));
+  const [humanize, setHumanizeState] = useState(isHumanizeEnabled());
   const loadSf = async () => {
     const f = await window.ctab.openFile('soundfont');
     if (!f) return;
-    runtime.view?.api.loadSoundFont(f.data, false);
-    const settings = await window.ctab.getSettings();
-    await window.ctab.setSettings({ ...settings, soundFont: f.path });
+    if (runtime.view) loadSoundFontBytes(runtime.view.api, f.data);
+    await saveSetting('soundFont', f.path);
     setMsg(`Loaded ${f.name}. It will be used from now on.`);
   };
   const resetSf = async () => {
     const settings = await window.ctab.getSettings();
     delete settings.soundFont;
     await window.ctab.setSettings(settings);
-    setMsg('The built-in sound bank will be used after a restart.');
+    if (runtime.view) await loadBuiltInSoundFont(runtime.view.api);
+    setMsg('Using the built-in sound bank.');
+  };
+  const changeReverb = (percent: number) => {
+    setReverbState(percent);
+    setReverb(percent / 100);
+    clearTimeout(reverbSaveTimer);
+    reverbSaveTimer = window.setTimeout(() => void saveSetting('reverb', percent / 100), 400);
+  };
+  const changeHumanize = (on: boolean) => {
+    setHumanizeState(on);
+    setHumanize(on);
+    void saveSetting('humanize', on);
+    // Regenerate the playback MIDI now, unless that would interrupt playback.
+    const view = runtime.view;
+    if (view?.api.score && !getState().play.playing) view.api.loadMidiForScore();
   };
   return (
     <Dialog title="Preferences">
-      <Field label="Sound bank" hint="Any General MIDI SoundFont (.sf2 / .sf3), e.g. GeneralUser GS or FluidR3 for more realistic guitars.">
+      <Field label="Sound bank" hint="Built in: MuseScore General. Any General MIDI SoundFont (.sf2 / .sf3) can be loaded instead.">
         <span className="inline">
           <button onClick={loadSf}>Load SoundFont…</button>
           <button onClick={resetSf}>Use built-in</button>
         </span>
       </Field>
       {msg && <p className="hint">{msg}</p>}
+      <Field label="Reverb" hint="Room sound added to the tab playback (not to the reference recording).">
+        <span className="inline">
+          <input type="range" min={0} max={100} value={reverb} onChange={(e) => changeReverb(Number(e.target.value))} />
+          <span>{reverb} %</span>
+        </span>
+      </Field>
+      <Field label="Playback">
+        <label className="check">
+          <input type="checkbox" checked={humanize} onChange={(e) => changeHumanize(e.target.checked)} /> humanize: vary timing and
+          loudness slightly, strum chords
+        </label>
+      </Field>
     </Dialog>
   );
 }
