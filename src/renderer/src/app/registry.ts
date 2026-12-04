@@ -181,7 +181,7 @@ export const COMMANDS: Record<string, CommandDef> = {
       const preview = !getState().play.preview;
       setPlay({ preview });
       setState({ status: preview ? 'Notes play as you enter them' : 'Note preview off' });
-      void window.ctab.getSettings().then((st) => window.ctab.setSettings({ ...st, notePreview: preview }));
+      void window.ctab.getSettings().then((st) => window.ctab.setSettings({ ...st, notePreview: getState().play.preview }));
     },
   },
   'play.speed': { label: 'Playback speed', group: 'Playback', run: (v) => setPlay({ speed: Number(v) }) },

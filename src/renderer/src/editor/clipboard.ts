@@ -129,8 +129,13 @@ function pasteBars(c0: BarsClip, insert: boolean, at?: number) {
     else ensureBarCount(song as Song, start + n);
     for (let i = 0; i < n; i++) {
       const mb = clone(c0.masterBars[i]);
-      if (song.masterBars[start + i]?.lineBreak && !insert) mb.lineBreak = true;
-      else delete mb.lineBreak;
+      // Breaks inside the copied passage come along, so it is laid out the same way. The first
+      // bar keeps the break of the bar it replaces (none when inserting), so Ctrl+D on a bar
+      // that starts a line does not start yet another line.
+      if (i === 0) {
+        if (song.masterBars[start]?.lineBreak && !insert) mb.lineBreak = true;
+        else delete mb.lineBreak;
+      }
       song.masterBars[start + i] = mb;
     }
     c0.tracks.forEach((src, k) => {

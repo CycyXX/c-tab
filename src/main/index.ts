@@ -7,6 +7,9 @@ import { buildMenu } from './menu';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+// Automated runs must never touch the user's settings, recent files or autosave.
+if (process.env.CTAB_EVAL || process.env.CTAB_SCREENSHOT) app.setPath('userData', join(app.getPath('temp'), 'c-tab-automation'));
+
 // Audio may start from keyboard shortcuts without an extra click.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 

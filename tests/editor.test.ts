@@ -155,6 +155,18 @@ describe('bars', () => {
     cmd.toggleLineBreak();
     expect(getState().song.masterBars[2].lineBreak).toBeUndefined();
   });
+  it('pastes line breaks inside the copied bars, not on the first one', () => {
+    cmd.updateMasterBars('lb', { lineBreak: true }, 1, 1);
+    cmd.updateMasterBars('lb', { lineBreak: true }, 2, 2);
+    cmd.setCursor({ track: 0, bar: 1 });
+    setState({ anchor: { ...getState().cursor, track: 1, bar: 2 } }); // bars 2–3, both tracks
+    expect(clip.copy()).toBe(true);
+    cmd.setCursor({ track: 0, bar: 3, beat: 0 });
+    setState({ anchor: null });
+    clip.paste(true);
+    const lb = getState().song.masterBars.map((m) => !!m.lineBreak);
+    expect(lb.slice(3, 5)).toEqual([false, true]);
+  });
   it('inserts and deletes bars in all tracks', () => {
     cmd.insertBarBefore();
     expect(getState().song.masterBars.length).toBe(5);

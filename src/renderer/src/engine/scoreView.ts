@@ -98,6 +98,33 @@ export class ScoreView {
     } as unknown as alphaTab.Settings);
     this.api.postRenderFinished.on(() => this.afterRender());
     this.api.error.on((e) => console.error('[alphaTab]', e));
+    this.api.customScrollHandler = this.playbackOnlyScrolling();
+  }
+
+  /**
+   * alphaTab scrolls to its playback position after every render, even when stopped. After an
+   * edit that position is bar 1 (or where playback last stopped), so the page jumped away from
+   * the cursor whenever the layout above it changed. Its scrolling now only runs during playback;
+   * while editing, ScoreArea keeps the edit cursor in view.
+   */
+  private playbackOnlyScrolling(): alphaTab.IScrollHandler {
+    const inner = () => (this.api as unknown as { _defaultScrollHandler?: alphaTab.IScrollHandler })._defaultScrollHandler;
+    const playing = () => this.api.playerState === alphaTab.synth.PlayerState.Playing;
+    let wasPlaying = false;
+    return {
+      forceScrollTo: (bounds) => {
+        wasPlaying = playing();
+        if (wasPlaying) inner()?.forceScrollTo(bounds);
+      },
+      onBeatCursorUpdating: (start, ...rest) => {
+        const now = playing();
+        // First update of a playback: go to the playing line even if alphaTab thinks it is already there.
+        if (now && !wasPlaying) inner()?.forceScrollTo(start);
+        else if (now) inner()?.onBeatCursorUpdating(start, ...rest);
+        wasPlaying = now;
+      },
+      [Symbol.dispose]: () => undefined,
+    };
   }
 
   /** True while a render is scheduled or running (the MIDI will be reloaded). */
