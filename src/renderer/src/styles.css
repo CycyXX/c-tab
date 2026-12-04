@@ -599,6 +599,23 @@ body:not(.playing) .at-cursors {
 .inline input:not([type='number']):not([type='checkbox']):not([type='range']) {
   width: auto !important;
 }
+.eq {
+  gap: 10px;
+}
+.eq-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.eq-band input[type='range'] {
+  width: 80px;
+}
+.fx-value {
+  display: inline-block;
+  min-width: 3.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .check {
   display: inline-flex;
   align-items: center;

@@ -50,6 +50,21 @@ function hexColor(hex: string): model.Color {
 const gpVolume = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 16);
 const gpPan = (p: number) => Math.round((Math.max(-1, Math.min(1, p)) + 1) * 8);
 
+/**
+ * MIDI channels per track: drums on 9, every other track gets two channels (alphaTab plays
+ * bends and vibrato on the second), skipping 9.
+ */
+export function trackChannels(tracks: Pick<Track, 'kind'>[]): { primary: number; secondary: number }[] {
+  let next = 0;
+  return tracks.map((t) => {
+    if (t.kind === 'drums') return { primary: 9, secondary: 9 };
+    if (next === 9) next++;
+    const primary = next++;
+    if (next === 9) next++;
+    return { primary, secondary: next++ };
+  });
+}
+
 export function toAlphaTab(song: Song, settings: Settings): ConvertedScore {
   const score = new model.Score();
   score.title = song.meta.title;
@@ -88,7 +103,7 @@ export function toAlphaTab(song: Song, settings: Settings): ConvertedScore {
   const refOf = new Map<model.Beat, BeatRef>();
   const beatsOf: model.Beat[][][][] = [];
   const barsOf: model.Bar[][] = [];
-  let nextChannel = 0;
+  const channels = trackChannels(song.tracks);
 
   const lineBreaks = new Set<number>();
   song.masterBars.forEach((mb, i) => {
@@ -111,18 +126,14 @@ export function toAlphaTab(song: Song, settings: Settings): ConvertedScore {
     info.balance = gpPan(track.pan);
     info.isMute = track.mute;
     info.isSolo = track.solo;
+    info.primaryChannel = channels[ti].primary;
+    info.secondaryChannel = channels[ti].secondary;
     if (isDrums) {
-      info.primaryChannel = 9;
-      info.secondaryChannel = 9;
       info.program = 0;
       staff.isPercussion = true;
       staff.showTablature = false;
       staff.showStandardNotation = true;
     } else {
-      if (nextChannel === 9) nextChannel++;
-      info.primaryChannel = nextChannel++;
-      if (nextChannel === 9) nextChannel++;
-      info.secondaryChannel = nextChannel++;
       info.program = track.program;
       staff.stringTuning.tunings = [...track.tuning];
       staff.stringTuning.name = track.tuningName ?? '';

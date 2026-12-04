@@ -1,6 +1,6 @@
-import { DRUM_LANES, TRACK_COLORS } from './instruments';
+import { DRUM_LANES, TRACK_COLORS, defaultProgram } from './instruments';
 import { defaultTuning } from './tunings';
-import type { Bar, MasterBar, Song, Track, TrackKind } from './types';
+import type { Bar, DelayTime, MasterBar, Song, Track, TrackEq, TrackKind } from './types';
 
 let idCounter = 0;
 export function newId(): string {
@@ -24,6 +24,10 @@ export interface NewTrackOptions {
   tuningName?: string;
   program?: number;
   color?: string;
+  reverb?: number;
+  delay?: number;
+  delayTime?: DelayTime;
+  eq?: TrackEq;
 }
 
 export function newTrack(opts: NewTrackOptions, barCount: number, index = 0): Track {
@@ -41,7 +45,7 @@ export function newTrack(opts: NewTrackOptions, barCount: number, index = 0): Tr
     tuning = t.pitches;
     tuningName = t.name;
   }
-  const program = opts.program ?? (kind === 'bass' ? 33 : kind === 'guitar' ? 29 : 0);
+  const program = opts.program ?? defaultProgram(kind);
   const defaultName = kind === 'bass' ? 'Bass' : kind === 'drums' ? 'Drums' : 'Guitar';
   return {
     id: newId(),
@@ -57,6 +61,10 @@ export function newTrack(opts: NewTrackOptions, barCount: number, index = 0): Tr
     solo: false,
     color: opts.color ?? TRACK_COLORS[index % TRACK_COLORS.length],
     view: kind === 'drums' ? 'score' : 'both',
+    ...(opts.reverb !== undefined ? { reverb: opts.reverb } : {}),
+    ...(opts.delay !== undefined ? { delay: opts.delay } : {}),
+    ...(opts.delayTime !== undefined ? { delayTime: opts.delayTime } : {}),
+    ...(opts.eq !== undefined ? { eq: { ...opts.eq } } : {}),
     bars: Array.from({ length: barCount }, emptyBar),
   };
 }

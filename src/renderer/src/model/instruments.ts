@@ -1,4 +1,4 @@
-import type { TrackKind } from './types';
+import type { DelayTime, Track, TrackEq, TrackKind } from './types';
 
 export interface InstrumentPreset {
   program: number;
@@ -28,6 +28,43 @@ export const BASS_PROGRAMS: InstrumentPreset[] = [
 
 export function programsFor(kind: TrackKind): InstrumentPreset[] {
   return kind === 'bass' ? BASS_PROGRAMS : kind === 'guitar' ? GUITAR_PROGRAMS : [];
+}
+
+/** Sound of new tracks: Clean Guitar, Finger Bass. */
+export const DEFAULT_GUITAR_PROGRAM = 27;
+export const DEFAULT_BASS_PROGRAM = 33;
+
+export function defaultProgram(kind: TrackKind): number {
+  return kind === 'bass' ? DEFAULT_BASS_PROGRAM : kind === 'guitar' ? DEFAULT_GUITAR_PROGRAM : 0;
+}
+
+/** Delay times; `beats` in quarter notes. */
+export const DELAY_TIMES: { value: DelayTime; name: string; beats: number }[] = [
+  { value: '2', name: '1/2', beats: 2 },
+  { value: '4.', name: 'dotted 1/4', beats: 1.5 },
+  { value: '4', name: '1/4', beats: 1 },
+  { value: '4t', name: '1/4 triplet', beats: 2 / 3 },
+  { value: '8.', name: 'dotted 1/8', beats: 0.75 },
+  { value: '8', name: '1/8', beats: 0.5 },
+  { value: '8t', name: '1/8 triplet', beats: 1 / 3 },
+  { value: '16', name: '1/16', beats: 0.25 },
+];
+
+export const DEFAULT_REVERB = 0.25;
+export const DEFAULT_DELAY_TIME: DelayTime = '8.';
+export const FLAT_EQ: TrackEq = { low: 0, mid: 0, high: 0 };
+export const EQ_RANGE_DB = 12;
+
+/** A track's effect settings with defaults filled in. */
+export function trackEffects(t: Pick<Track, 'reverb' | 'delay' | 'delayTime' | 'eq'>) {
+  const delayTime = t.delayTime ?? DEFAULT_DELAY_TIME;
+  return {
+    reverb: t.reverb ?? DEFAULT_REVERB,
+    delay: t.delay ?? 0,
+    delayTime,
+    delayBeats: DELAY_TIMES.find((d) => d.value === delayTime)?.beats ?? 0.75,
+    eq: { ...FLAT_EQ, ...t.eq },
+  };
 }
 
 export interface DrumLane {

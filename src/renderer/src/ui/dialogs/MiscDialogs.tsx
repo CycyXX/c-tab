@@ -6,7 +6,6 @@ import { COMMANDS } from '../../app/registry';
 import { fileNew, recover } from '../../app/files';
 import { printScore } from '../../app/print';
 import { runtime } from '../../app/runtime';
-import { getReverb, setReverb } from '../../engine/masterFx';
 import { isHumanizeEnabled, setHumanize } from '../../engine/humanize';
 import { loadBuiltInSoundFont, loadSoundFontBytes } from '../../engine/soundFont';
 import type { NewTrackOptions } from '../../model/factory';
@@ -560,11 +559,8 @@ async function saveSetting(key: string, value: unknown) {
   await window.ctab.setSettings({ ...settings, [key]: value });
 }
 
-let reverbSaveTimer = 0;
-
 export function PreferencesDialog() {
   const [msg, setMsg] = useState('');
-  const [reverb, setReverbState] = useState(Math.round(getReverb() * 100));
   const [humanize, setHumanizeState] = useState(isHumanizeEnabled());
   const loadSf = async () => {
     const f = await window.ctab.openFile('soundfont');
@@ -579,12 +575,6 @@ export function PreferencesDialog() {
     await window.ctab.setSettings(settings);
     if (runtime.view) await loadBuiltInSoundFont(runtime.view.api);
     setMsg('Using the built-in sound bank.');
-  };
-  const changeReverb = (percent: number) => {
-    setReverbState(percent);
-    setReverb(percent / 100);
-    clearTimeout(reverbSaveTimer);
-    reverbSaveTimer = window.setTimeout(() => void saveSetting('reverb', percent / 100), 400);
   };
   const changeHumanize = (on: boolean) => {
     setHumanizeState(on);
@@ -603,13 +593,7 @@ export function PreferencesDialog() {
         </span>
       </Field>
       {msg && <p className="hint">{msg}</p>}
-      <Field label="Reverb" hint="Room sound added to the tab playback (not to the reference recording).">
-        <span className="inline">
-          <input type="range" min={0} max={100} value={reverb} onChange={(e) => changeReverb(Number(e.target.value))} />
-          <span>{reverb} %</span>
-        </span>
-      </Field>
-      <Field label="Playback">
+      <Field label="Playback" hint="Reverb and delay are set per track: double-click a track (F7).">
         <label className="check">
           <input type="checkbox" checked={humanize} onChange={(e) => changeHumanize(e.target.checked)} /> humanize: vary timing and
           loudness slightly, strum chords

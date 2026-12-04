@@ -120,9 +120,27 @@ export interface Track {
   pan: number;
   mute: boolean;
   solo: boolean;
+  /** Reverb send 0..1 (default 0.25). */
+  reverb?: number;
+  /** Delay level 0..1 (default 0). */
+  delay?: number;
+  /** Delay time as a note value (default dotted 8th). */
+  delayTime?: DelayTime;
+  /** Three-band EQ in dB (default flat). */
+  eq?: TrackEq;
   color: string;
   view: StaffView;
   bars: Bar[];
+}
+
+/** Delay times as note values, synced to the tempo ('.' dotted, 't' triplet). */
+export type DelayTime = '2' | '4.' | '4' | '4t' | '8.' | '8' | '8t' | '16';
+
+/** Gains in dB, -12..12: low shelf (200 Hz), mid peak (1 kHz), high shelf (3 kHz). */
+export interface TrackEq {
+  low: number;
+  mid: number;
+  high: number;
 }
 
 export interface SongMeta {

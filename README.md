@@ -43,7 +43,8 @@ Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several t
 - The sidebar has mute, solo, volume and pan for each track.
 - **Ref** attaches a recording of your song (mp3/wav/ogg/flac/m4a). It plays in sync with the tab and follows the speed setting without changing pitch. Set the offset to where bar 1 starts. The crossfader balances recording and tab.
 - The built-in sound bank is MuseScore General. You can load any other GM SoundFont (.sf2/.sf3) in **Preferences** (Ctrl+,).
-- Playback adds a room reverb, set with the **Reverb** slider in Preferences (it does not affect the reference recording). A gentle compressor and a limiter keep the mix together and stop clipping.
+- Each track has its own **Reverb** and **Delay** (with a delay time that follows the tempo: 1/2, dotted 1/4, 1/4, 1/4 triplet, dotted 1/8, 1/8, 1/8 triplet or 1/16), and a three-band **EQ** (Low shelf at 200 Hz, Mid at 1 kHz, High shelf at 3 kHz, ±12 dB; double-click a slider or press Flat to reset). Set them in the track dialog (double-click the track or F7). You hear changes at once, also during playback. New tracks start with 25 % reverb, no delay and a flat EQ. A gentle compressor and a limiter on the whole mix keep it together and stop clipping. None of this affects the reference recording.
+- New guitar tracks use the Clean Guitar sound. Change it under **Sound** in the track dialog. The built-in bank's Clean Guitar has a harsh, fizzy top end, so C-Tab softens it a little above 2.5 kHz and rolls it off above 7 kHz (before the track's own EQ).
 - **Humanize** (on by default, in Preferences) plays the tab more like a person: small variations in timing and loudness, stronger notes on the beat, softer upstrokes and palm mutes, and chords strummed across the strings. Each song always plays back with the same variations. MIDI export is not humanized.
 
 ### Files
@@ -67,7 +68,7 @@ Press F1 or `?` in the app for the full list.
 | Rest, fill bar with rests | R, Shift+R |
 | Voice 1 / 2 | Alt+V |
 | Tie | Shift+L |
-| Hammer-on/pull-off, slide, bend | H, S, B |
+| Hammer-on/pull-off, slide, bend | H, S, B (press S again: shift slide, which picks the target note, then slide out down / up) |
 | Vibrato, wide vibrato | V, Shift+V |
 | Palm mute, let ring | P, L |
 | Dead, ghost, tap | X, G, Shift+P |

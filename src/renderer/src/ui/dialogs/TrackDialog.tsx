@@ -1,12 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { addTrack, retuneTrack, updateTrack } from '../../editor/commands';
 import { getState } from '../../editor/store';
-import { programsFor } from '../../model/instruments';
+import { DELAY_TIMES, EQ_RANGE_DB, FLAT_EQ, defaultProgram, programsFor, trackEffects } from '../../model/instruments';
 import { parsePitch, pitchName } from '../../model/pitch';
 import { STRING_COUNTS, defaultTuning, findPresetName, tuningPresets } from '../../model/tunings';
-import type { StaffView, TrackKind } from '../../model/types';
+import type { DelayTime, StaffView, TrackEq, TrackKind } from '../../model/types';
+import { EQ_BANDS, sendTrackEffects } from '../../engine/fx/bridge';
 import { TRACK_COLORS } from '../../model/instruments';
 import { Dialog, Field } from './Dialog';
+
+const EQ_LABELS = { low: 'Low', mid: 'Mid', high: 'High' };
+const formatHz = (hz: number) => (hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`);
 
 /** Add a track, or edit a track's instrument, tuning, capo and display. */
 export function TrackDialog({ track }: { track: number | null }) {
@@ -15,11 +19,26 @@ export function TrackDialog({ track }: { track: number | null }) {
   const [kind, setKind] = useState<TrackKind>(existing?.kind ?? 'guitar');
   const [name, setName] = useState(existing?.name ?? '');
   const [tuning, setTuning] = useState<number[]>(existing ? [...existing.tuning] : defaultTuning('guitar', 6).pitches);
-  const [program, setProgram] = useState(existing?.program ?? 29);
+  const [program, setProgram] = useState(existing?.program ?? defaultProgram('guitar'));
   const [capo, setCapo] = useState(existing?.capo ?? 0);
   const [color, setColor] = useState(existing?.color ?? TRACK_COLORS[song.tracks.length % TRACK_COLORS.length]);
   const [view, setView] = useState<StaffView>(existing?.view ?? 'both');
   const [keepPitches, setKeepPitches] = useState(true);
+  const initialFx = trackEffects(existing ?? {});
+  const [reverb, setReverb] = useState(initialFx.reverb);
+  const [delay, setDelay] = useState(initialFx.delay);
+  const [delayTime, setDelayTime] = useState<DelayTime>(initialFx.delayTime);
+  const [eq, setEq] = useState<TrackEq>(initialFx.eq);
+  const isFlat = eq.low === 0 && eq.mid === 0 && eq.high === 0;
+
+  // Hear effect changes at once (also during playback). On close, the song's settings are
+  // sent again: the new ones after Apply, the old ones after Cancel.
+  useEffect(() => {
+    if (track === null) return;
+    const tracks = getState().song.tracks.map((t, i) => (i === track ? { ...t, reverb, delay, delayTime, eq } : t));
+    sendTrackEffects(tracks);
+  }, [track, reverb, delay, delayTime, eq]);
+  useEffect(() => () => sendTrackEffects(getState().song.tracks), []);
   const [texts, setTexts] = useState<string[]>(() => tuning.map((p) => pitchName(p)));
 
   const strings = tuning.length;
@@ -37,7 +56,7 @@ export function TrackDialog({ track }: { track: number | null }) {
     if (k === 'drums') return;
     const n = STRING_COUNTS[k].includes(strings) ? strings : STRING_COUNTS[k][0];
     applyTuning(defaultTuning(k, n).pitches);
-    setProgram(k === 'bass' ? 33 : 29);
+    setProgram(defaultProgram(k));
     if (!name || ['Guitar', 'Bass', 'Drums'].includes(name)) setName('');
   };
 
@@ -64,10 +83,31 @@ export function TrackDialog({ track }: { track: number | null }) {
   const onOk = () => {
     const finalName = name.trim() || (kind === 'bass' ? 'Bass' : kind === 'drums' ? 'Drums' : 'Guitar');
     if (track === null) {
-      addTrack({ kind, name: finalName, tuning: kind === 'drums' ? undefined : tuning, tuningName: presetName || undefined, program, color });
+      addTrack({
+        kind,
+        name: finalName,
+        tuning: kind === 'drums' ? undefined : tuning,
+        tuningName: presetName || undefined,
+        program,
+        color,
+        reverb,
+        delay,
+        delayTime,
+        ...(isFlat ? {} : { eq }),
+      });
       return;
     }
-    updateTrack(track, { name: finalName, program, capo, color, view: kind === 'drums' ? 'score' : view });
+    updateTrack(track, {
+      name: finalName,
+      program,
+      capo,
+      color,
+      view: kind === 'drums' ? 'score' : view,
+      reverb,
+      delay,
+      delayTime,
+      eq: isFlat ? undefined : eq,
+    });
     if (tuningChanged) retuneTrack(track, tuning, presetName || undefined, keepPitches);
   };
 
@@ -136,6 +176,47 @@ export function TrackDialog({ track }: { track: number | null }) {
         )}
         <Field label="Color">
           <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+        </Field>
+        <Field label="Reverb">
+          <span className="inline">
+            <input type="range" min={0} max={100} value={Math.round(reverb * 100)} onChange={(e) => setReverb(Number(e.target.value) / 100)} />
+            <span className="fx-value">{Math.round(reverb * 100)} %</span>
+          </span>
+        </Field>
+        <Field label="Delay">
+          <span className="inline">
+            <input type="range" min={0} max={100} value={Math.round(delay * 100)} onChange={(e) => setDelay(Number(e.target.value) / 100)} />
+            <span className="fx-value">{Math.round(delay * 100)} %</span>
+            <select value={delayTime} onChange={(e) => setDelayTime(e.target.value as DelayTime)} title="Delay time, follows the tempo">
+              {DELAY_TIMES.map((d) => (
+                <option key={d.value} value={d.value}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </span>
+        </Field>
+        <Field label="EQ">
+          <span className="inline eq">
+            {(['low', 'mid', 'high'] as const).map((band) => (
+              <label key={band} className="eq-band" title={`${EQ_LABELS[band]}: ${band === 'low' ? 'shelf below' : band === 'high' ? 'shelf above' : 'around'} ${formatHz(EQ_BANDS[band])}`}>
+                <span>{EQ_LABELS[band]}</span>
+                <input
+                  type="range"
+                  min={-EQ_RANGE_DB}
+                  max={EQ_RANGE_DB}
+                  step={1}
+                  value={eq[band]}
+                  onChange={(e) => setEq({ ...eq, [band]: Number(e.target.value) })}
+                  onDoubleClick={() => setEq({ ...eq, [band]: 0 })}
+                />
+                <span className="fx-value">{eq[band] > 0 ? `+${eq[band]}` : eq[band]} dB</span>
+              </label>
+            ))}
+            <button onClick={() => setEq(FLAT_EQ)} disabled={isFlat}>
+              Flat
+            </button>
+          </span>
         </Field>
       </div>
 

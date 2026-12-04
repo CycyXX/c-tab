@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { ScoreView } from '../engine/scoreView';
 import { Player } from '../engine/player';
+import { sendTrackEffects } from '../engine/fx/bridge';
 import { runtime } from '../app/runtime';
 import { getState, setState, useEditor, type EditorState } from '../editor/store';
 import { selectionRange } from '../editor/selection';
@@ -64,8 +65,11 @@ export function ScoreArea() {
 
     const render = (s: EditorState) => view.render({ song: s.song, view: s.view, tracks: visibleTracks(s) });
     render(getState());
+    sendTrackEffects(getState().song.tracks);
 
     const unsub = useEditor.subscribe((s, prev) => {
+      // Reverb and delay go straight to the synthesizer, without a re-render.
+      if (s.song.tracks !== prev.song.tracks) sendTrackEffects(s.song.tracks);
       const tracksChanged = visibleTracks(s).join() !== visibleTracks(prev).join();
       if (s.song !== prev.song || s.view !== prev.view || tracksChanged) {
         if (s.song !== prev.song && s.view === prev.view && !tracksChanged && mixerOnlyChange(prev.song, s.song)) {

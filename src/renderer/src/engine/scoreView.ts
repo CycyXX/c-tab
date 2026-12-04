@@ -5,6 +5,7 @@ import type { Cursor, ViewState } from '../editor/store';
 import type { Range } from '../editor/selection';
 import { toAlphaTab, type BeatRef, type ConvertedScore } from './toAlphaTab';
 import { installMasterFx } from './masterFx';
+import { installWorkerCapture } from './fx/bridge';
 import { loadInitialSoundFont } from './soundFont';
 
 type Bounds = { x: number; y: number; w: number; h: number };
@@ -71,8 +72,9 @@ export class ScoreView {
     scrollElement: HTMLElement,
   ) {
     const base = document.baseURI;
-    // Must run before alphaTab creates its AudioContext.
+    // Must run before alphaTab creates its AudioContext and synthesizer worker.
     installMasterFx();
+    installWorkerCapture();
     this.api = new alphaTab.AlphaTabApi(host, {
       core: {
         fontDirectory: new URL('font/', base).href,

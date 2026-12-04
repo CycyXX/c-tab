@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Settings, midi } from '@coderline/alphatab';
-import { toAlphaTab } from '../src/renderer/src/engine/toAlphaTab';
+import { toAlphaTab, trackChannels } from '../src/renderer/src/engine/toAlphaTab';
 import { HUMANIZE, barSpans, humanizeMidi } from '../src/renderer/src/engine/humanize';
-import { impulseResponse } from '../src/renderer/src/engine/masterFx';
+import { FilterChain, FxMixer } from '../src/renderer/src/engine/fx/dsp';
+import { SOUND_VOICING, channelEffects, trackFilters } from '../src/renderer/src/engine/fx/bridge';
+import { DELAY_TIMES, trackEffects } from '../src/renderer/src/model/instruments';
 import { scaleAttenuation } from '../src/renderer/src/engine/soundFont';
 import { newSong } from '../src/renderer/src/model/factory';
 import type { Song } from '../src/renderer/src/model/types';
@@ -113,16 +115,143 @@ describe('humanize', () => {
   });
 });
 
-describe('reverb impulse response', () => {
-  it('is stereo, decays and is deterministic', () => {
-    const [l, r] = impulseResponse(44100, 2, 1.5);
-    expect(l.length).toBe(88200);
-    expect(r.length).toBe(88200);
-    const energy = (a: Float32Array, from: number, to: number) => a.slice(from, to).reduce((s, v) => s + v * v, 0);
-    expect(energy(l, 70000, 88200)).toBeLessThan(energy(l, 0, 18200) / 1000);
-    expect(l.every(Number.isFinite)).toBe(true);
-    expect(Array.from(l.slice(1000, 1010))).not.toEqual(Array.from(r.slice(1000, 1010)));
-    expect(impulseResponse(44100, 2, 1.5)[0]).toEqual(l);
+describe('default sounds', () => {
+  it('new guitar tracks use Clean Guitar, bass tracks Finger Bass', () => {
+    const song = newSong([{ kind: 'guitar', strings: 7 }, { kind: 'bass', strings: 5 }, { kind: 'drums' }], 1);
+    expect(song.tracks.map((t) => t.program)).toEqual([27, 33, 0]);
+  });
+});
+
+describe('track effects', () => {
+  const SR = 44100;
+  const FRAMES = 64;
+  /** Runs the mixer block by block; `input(ch, block)` gives a channel's block or null. */
+  function run(mixer: FxMixer, blocks: number, input: (ch: number, block: number) => Float32Array | null, bpm = 120) {
+    const out = new Float32Array(blocks * FRAMES * 2);
+    for (let b = 0; b < blocks; b++) {
+      for (const ch of [0, 1]) {
+        const src = input(ch, b);
+        if (src) mixer.target(ch, FRAMES).set(src);
+      }
+      mixer.mix(out, b * FRAMES * 2, FRAMES, bpm);
+    }
+    return out;
+  }
+  const burst = (b: number) => (b < 4 ? Float32Array.from({ length: FRAMES * 2 }, (_, i) => Math.sin(i * 0.3) * 0.5) : null);
+  const energy = (a: Float32Array, from: number, to: number) => a.slice(from, to).reduce((s, v) => s + v * v, 0);
+
+  it('passes a channel without effects through unchanged', () => {
+    const m = new FxMixer(SR);
+    m.setChannels([
+      [0, { reverb: 1, delay: 0, delayBeats: 0.75, filters: [] }],
+      [1, { reverb: 0, delay: 0, delayBeats: 0.75, filters: [] }],
+    ]);
+    expect(m.active).toBe(true);
+    const src = Float32Array.from({ length: FRAMES * 2 }, (_, i) => (i % 7) / 10);
+    const out = run(m, 1, (ch) => (ch === 1 ? src : null));
+    expect(Array.from(out)).toEqual(Array.from(src));
+  });
+
+  it('adds a reverb tail after the sound stops, only on channels with a send', () => {
+    const tail = (reverb: number) => {
+      const m = new FxMixer(SR);
+      m.setChannels([[0, { reverb, delay: 0, delayBeats: 0.75, filters: [] }]]);
+      const out = run(m, 400, (ch, b) => (ch === 0 ? burst(b) : null));
+      return energy(out, 40 * FRAMES * 2, 400 * FRAMES * 2);
+    };
+    expect(tail(0)).toBe(0);
+    expect(tail(0.5)).toBeGreaterThan(1e-4);
+    expect(tail(1)).toBeGreaterThan(tail(0.5) * 3);
+  });
+
+  it('repeats a sound after the delay time, synced to the tempo', () => {
+    const m = new FxMixer(SR);
+    m.setChannels([[0, { reverb: 0, delay: 1, delayBeats: 0.5, filters: [] }]]);
+    // An 8th note at 120 bpm is 0.25 s.
+    const out = run(m, 400, (ch, b) => (ch === 0 && b === 0 ? Float32Array.from({ length: FRAMES * 2 }, () => 0.5) : null));
+    const at = (sec: number) => Math.round(sec * SR) * 2;
+    expect(energy(out, at(0.1), at(0.24))).toBe(0);
+    expect(energy(out, at(0.25), at(0.25) + FRAMES * 2)).toBeGreaterThan(1);
+  });
+
+  it('maps each track to its MIDI channels with defaults filled in', () => {
+    const list = channelEffects([
+      { kind: 'guitar', reverb: 0.5, delay: 0.3, delayTime: '4' },
+      { kind: 'bass' },
+      { kind: 'drums', reverb: 0 },
+    ]);
+    expect(list).toEqual([
+      [0, { reverb: 0.5, delay: 0.3, delayBeats: 1, filters: [] }],
+      [1, { reverb: 0.5, delay: 0.3, delayBeats: 1, filters: [] }],
+      [2, { reverb: 0.25, delay: 0, delayBeats: 0.75, filters: [] }],
+      [3, { reverb: 0.25, delay: 0, delayBeats: 0.75, filters: [] }],
+      [9, { reverb: 0, delay: 0, delayBeats: 0.75, filters: [] }],
+    ]);
+  });
+
+  it('has a dotted quarter delay of one and a half beats', () => {
+    expect(DELAY_TIMES.map((d) => d.value)).toContain('4.');
+    expect(trackEffects({ delayTime: '4.' }).delayBeats).toBe(1.5);
+    expect(trackEffects({ delayTime: '8t' }).delayBeats).toBeCloseTo(1 / 3);
+  });
+
+  const sine = (hz: number, frames = SR) => {
+    const buf = new Float32Array(frames * 2);
+    for (let i = 0; i < frames; i++) buf[i * 2] = buf[i * 2 + 1] = Math.sin((2 * Math.PI * hz * i) / SR) * 0.25;
+    return buf;
+  };
+  const gainDb = (filters: ConstructorParameters<typeof FilterChain>[0], hz: number) => {
+    const buf = sine(hz);
+    const before = energy(buf, SR, SR * 2);
+    new FilterChain(filters, SR).process(buf, SR);
+    return 10 * Math.log10(energy(buf, SR, SR * 2) / before);
+  };
+
+  it('boosts and cuts with the EQ filters', () => {
+    const peak = [{ type: 'peaking' as const, freq: 1000, gain: 6, q: 0.9 }];
+    expect(gainDb(peak, 1000)).toBeCloseTo(6, 0);
+    expect(Math.abs(gainDb(peak, 60))).toBeLessThan(0.5);
+    const low = [{ type: 'lowshelf' as const, freq: 200, gain: -6, q: 0.707 }];
+    expect(gainDb(low, 50)).toBeCloseTo(-6, 0);
+    expect(Math.abs(gainDb(low, 5000))).toBeLessThan(0.3);
+    const lp = [{ type: 'lowpass' as const, freq: 7000, gain: 0, q: 0.6 }];
+    expect(gainDb(lp, 16000)).toBeLessThan(-12);
+    expect(Math.abs(gainDb(lp, 500))).toBeLessThan(0.3);
+  });
+
+  it('builds a track filter list from its sound voicing and EQ', () => {
+    expect(trackFilters({ kind: 'guitar', program: 27 })).toEqual(SOUND_VOICING[27]);
+    expect(trackFilters({ kind: 'guitar', program: 29, eq: { low: 0, mid: 0, high: 0 } })).toEqual([]);
+    expect(trackFilters({ kind: 'bass', program: 33, eq: { low: 3, mid: 0, high: -4 } })).toEqual([
+      { type: 'lowshelf', freq: 200, gain: 3, q: 0.707 },
+      { type: 'highshelf', freq: 3000, gain: -4, q: 0.707 },
+    ]);
+    expect(trackFilters({ kind: 'drums', program: 27 })).toEqual([]);
+  });
+
+  it('makes the clean guitar softer above a few kHz but keeps its body', () => {
+    const v = SOUND_VOICING[27];
+    expect(Math.abs(gainDb(v, 300))).toBeLessThan(0.5);
+    expect(gainDb(v, 5000)).toBeLessThan(-3);
+    expect(gainDb(v, 16000)).toBeLessThan(-30);
+  });
+
+  it('applies a channel EQ in the mixer even without reverb or delay', () => {
+    const m = new FxMixer(SR);
+    m.setChannels([[0, { reverb: 0, delay: 0, delayBeats: 0.75, filters: [{ type: 'peaking', freq: 1000, gain: 6, q: 0.9 }] }]]);
+    expect(m.active).toBe(true);
+    const src = sine(1000, FRAMES * 200);
+    const out = run(m, 200, (ch, b) => (ch === 0 ? src.slice(b * FRAMES * 2, (b + 1) * FRAMES * 2) : null));
+    const ratio = energy(out, FRAMES * 100, FRAMES * 400) / energy(src, FRAMES * 100, FRAMES * 400);
+    expect(10 * Math.log10(ratio)).toBeCloseTo(6, 0);
+  });
+
+  it('uses the same channels as the playback score', () => {
+    const song = newSong([{ kind: 'guitar' }, { kind: 'guitar' }, { kind: 'bass' }, { kind: 'drums' }, { kind: 'guitar' }, { kind: 'guitar' }], 1);
+    const { score } = toAlphaTab(song, new Settings());
+    const fromScore = score.tracks.map((t) => [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel]);
+    expect(trackChannels(song.tracks).map((c) => [c.primary, c.secondary])).toEqual(fromScore);
+    expect(fromScore.flat().filter((c) => c === 9).length).toBe(2); // only the drums
   });
 });
 

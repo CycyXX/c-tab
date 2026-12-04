@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Settings, exporter } from '@coderline/alphatab';
+import { Settings, exporter, midi } from '@coderline/alphatab';
 import * as cmd from '../src/renderer/src/editor/commands';
 import * as clip from '../src/renderer/src/editor/clipboard';
 import { getState, loadDocument, redo, setState, undo } from '../src/renderer/src/editor/store';
@@ -58,6 +58,27 @@ describe('note entry', () => {
     expect(beats()).toBe('4:6/0 4:6/3 4:6/5 4:6/7');
     // The bar is full, so the cursor moved to bar 2.
     expect(getState().cursor.bar).toBe(1);
+  });
+
+  it('S makes a legato slide first: the target note is not picked again', () => {
+    cmd.setCursor({ string: 6 });
+    cmd.setFret(3);
+    cmd.cycleSlide();
+    cmd.moveBeat(1);
+    cmd.setFret(5);
+    expect(getState().song.tracks[0].bars[0].voices[0].beats[0].notes[0].slideOut).toBe('legato');
+    const noteOns = () => {
+      const { score } = toAlphaTab(getState().song, new Settings());
+      const file = new midi.MidiFile();
+      new midi.MidiFileGenerator(score, new Settings(), new midi.AlphaSynthMidiFileHandler(file)).generate();
+      return file.events.filter((e) => e.type === midi.MidiEventType.NoteOn && e.track === 0).length;
+    };
+    expect(noteOns()).toBe(1);
+    // A second S makes it a shift slide, which picks the target note again.
+    cmd.moveBeat(-1);
+    cmd.cycleSlide();
+    expect(getState().song.tracks[0].bars[0].voices[0].beats[0].notes[0].slideOut).toBe('shift');
+    expect(noteOns()).toBe(2);
   });
 
   it('two digits typed quickly make one fret', () => {

@@ -8,7 +8,6 @@ import { runCommand } from '../app/registry';
 import { checkRecovery, openBytes, startAutosave, windowTitle } from '../app/files';
 import { runtime } from '../app/runtime';
 import { getState, isDirty, setState, useEditor } from '../editor/store';
-import { setReverb } from '../engine/masterFx';
 import { setHumanize } from '../engine/humanize';
 import { ScoreArea } from './ScoreArea';
 import { Palette, Toolbar } from './Toolbar';
@@ -99,7 +98,6 @@ export function App() {
     // Sound preferences. The SoundFont itself is loaded by the ScoreView (soundFont.ts).
     void window.ctab.getSettings().then((settings) => {
       if (settings.notePreview === false) setState({ play: { ...getState().play, preview: false } });
-      if (typeof settings.reverb === 'number') setReverb(settings.reverb);
       if (settings.humanize === false) {
         setHumanize(false);
         // The first song may already have been sent to the synthesizer humanized.

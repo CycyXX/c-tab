@@ -447,11 +447,15 @@ export const setSlideIn = (v: Note['slideIn']) => setNoteProp('Slide in', 'slide
 export const setBend = (b: Note['bend']) => setNoteProp('Bend', 'bend', b, false);
 export const setTrill = (fret: number | undefined) => setNoteProp('Trill', 'trill', fret, false);
 
-/** S cycles: none -> shift slide -> legato slide -> slide out down -> none. */
+/**
+ * S cycles: none -> legato slide -> shift slide -> slide out down -> slide out up -> none.
+ * Legato comes first: the target note is not picked again, which is what a plain slide means.
+ * A shift slide picks the target note again.
+ */
 export function cycleSlide() {
   const st = s();
   const n = cursorBeat(st.song, st.cursor)?.notes.find((x) => x.string === st.cursor.string);
-  const order: (Note['slideOut'] | undefined)[] = [undefined, 'shift', 'legato', 'down', 'up'];
+  const order: (Note['slideOut'] | undefined)[] = [undefined, 'legato', 'shift', 'down', 'up'];
   const next = order[(order.indexOf(n?.slideOut) + 1) % order.length];
   setNoteProp('Slide', 'slideOut', next, false);
 }
@@ -742,7 +746,9 @@ export function moveTrack(index: number, dir: 1 | -1) {
   });
 }
 
-export type TrackPatch = Partial<Pick<Track, 'name' | 'program' | 'volume' | 'pan' | 'mute' | 'solo' | 'color' | 'view' | 'capo'>>;
+export type TrackPatch = Partial<
+  Pick<Track, 'name' | 'program' | 'volume' | 'pan' | 'mute' | 'solo' | 'color' | 'view' | 'capo' | 'reverb' | 'delay' | 'delayTime' | 'eq'>
+>;
 
 export function updateTrack(index: number, patch: TrackPatch, label = 'Track settings', mergeKey?: string) {
   edit(
