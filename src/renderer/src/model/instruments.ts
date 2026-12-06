@@ -69,11 +69,12 @@ export function letsRing(t: Pick<Track, 'kind' | 'program' | 'ringOut'>): boolea
 }
 
 /** A track's effect settings with defaults filled in. */
-export function trackEffects(t: Pick<Track, 'reverb' | 'delay' | 'delayTime' | 'eq' | 'double'>) {
+export function trackEffects(t: Pick<Track, 'reverb' | 'delay' | 'delayTime' | 'eq' | 'double' | 'drive'>) {
   const delayTime = t.delayTime ?? DEFAULT_DELAY_TIME;
   return {
     reverb: t.reverb ?? DEFAULT_REVERB,
     double: t.double ?? 0,
+    drive: t.drive ?? 0,
     delay: t.delay ?? 0,
     delayTime,
     delayBeats: DELAY_TIMES.find((d) => d.value === delayTime)?.beats ?? 0.75,

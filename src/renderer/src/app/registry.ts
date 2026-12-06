@@ -226,6 +226,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'view.zoomIn': { label: 'Zoom in', group: 'View', run: () => setView({ zoom: Math.min(2.5, round(getState().view.zoom + 0.1)) }) },
   'view.zoomOut': { label: 'Zoom out', group: 'View', run: () => setView({ zoom: Math.max(0.5, round(getState().view.zoom - 0.1)) }) },
   'view.zoomReset': { label: 'Reset zoom', group: 'View', run: () => setView({ zoom: 1 }) },
+  'view.mixer': { label: 'Mixer', group: 'View', run: () => setView({ mixer: !getState().view.mixer }) },
   'view.fretboard': { label: 'Fretboard', group: 'View', run: () => setView({ fretboard: !getState().view.fretboard }) },
   'help.shortcuts': { label: 'Keyboard shortcuts', group: 'Help', run: open({ type: 'shortcuts' }) },
   'app.palette': { label: 'Find a command', group: 'Help', run: open({ type: 'palette' }) },

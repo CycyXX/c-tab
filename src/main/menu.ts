@@ -168,6 +168,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         item('Zoom Out', 'view.zoomOut', 'Ctrl+-'),
         item('Reset Zoom', 'view.zoomReset', 'Ctrl+0'),
         item('Fretboard', 'view.fretboard', 'Alt+F'),
+        item('Mixer', 'view.mixer', 'Alt+X'),
         // Development only: Reload (Ctrl+R) would drop unsaved changes without asking.
         ...(app.isPackaged
           ? []

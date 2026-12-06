@@ -990,3 +990,110 @@ body.printing .at-cursors {
   fill: var(--dim);
   font-size: 9px;
 }
+
+/* Mixer (Alt+X) */
+.panel-btns {
+  display: flex;
+  gap: 4px;
+}
+.mixer {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 8px;
+  background: var(--bg2);
+  border-top: 1px solid var(--line);
+  user-select: none;
+  flex-shrink: 0;
+}
+.mx-strip {
+  flex: 0 0 auto;
+  width: 214px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-top: 3px solid;
+  border-radius: 4px;
+  padding: 4px 6px 6px;
+  font-size: 11px;
+}
+.mx-strip.current {
+  background: var(--bg3);
+}
+.mx-head {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 4px;
+}
+.mx-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 0 2px;
+  font-weight: 600;
+}
+.mx-body {
+  display: flex;
+  gap: 6px;
+}
+.mx-fader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 34px;
+}
+.mx-fader input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  height: 112px;
+  width: 18px;
+}
+.mx-knobs {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.mx-row {
+  display: grid;
+  grid-template-columns: 40px 1fr 34px;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+.mx-row input {
+  width: 100%;
+  min-width: 0;
+}
+.mx-label {
+  color: var(--dim);
+}
+.mx-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+  text-align: right;
+  font-size: 10px;
+}
+.mx-eq {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  margin-top: 2px;
+}
+.mx-eq label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 9px;
+  color: var(--dim);
+}
+.mx-eq input {
+  width: 100%;
+  min-width: 0;
+}

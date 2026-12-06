@@ -29,6 +29,7 @@ export interface NewTrackOptions {
   delayTime?: DelayTime;
   eq?: TrackEq;
   double?: number;
+  drive?: number;
   ringOut?: boolean;
 }
 
@@ -68,6 +69,7 @@ export function newTrack(opts: NewTrackOptions, barCount: number, index = 0): Tr
     ...(opts.delayTime !== undefined ? { delayTime: opts.delayTime } : {}),
     ...(opts.eq !== undefined ? { eq: { ...opts.eq } } : {}),
     ...(opts.double ? { double: opts.double } : {}),
+    ...(opts.drive ? { drive: opts.drive } : {}),
     ...(opts.ringOut !== undefined ? { ringOut: opts.ringOut } : {}),
     bars: Array.from({ length: barCount }, emptyBar),
   };

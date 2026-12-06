@@ -25,6 +25,7 @@ export interface ViewState {
   zoom: number;
   multiTrack: boolean;
   fretboard: boolean;
+  mixer: boolean;
   staff: StaffView | null;
 }
 
@@ -113,7 +114,7 @@ export const useEditor = create<EditorState>()(() => ({
   cursor: { ...initialCursor },
   anchor: null,
   input: { duration: 8, dots: 0 },
-  view: { layout: 'page', zoom: 1, multiTrack: false, fretboard: true, staff: null },
+  view: { layout: 'page', zoom: 1, multiTrack: false, fretboard: true, mixer: false, staff: null },
   play: { playing: false, ready: false, loop: false, metronome: false, countIn: false, preview: true, speed: 1, focus: false, trainer: { on: false, from: 0.6, to: 1, step: 0.05 }, time: 0, endTime: 0 },
   dialog: null,
   status: '',

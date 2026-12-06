@@ -163,6 +163,8 @@ export interface Track {
   eq?: TrackEq;
   /** Double-tracking 0..1: a second, slightly different take on the right (default 0). */
   double?: number;
+  /** Amp drive 0..1: 0 = no amp (default), up to high gain distortion. */
+  drive?: number;
   /** Notes ring until their string is played again (default: on for clean and acoustic sounds). */
   ringOut?: boolean;
   color: string;

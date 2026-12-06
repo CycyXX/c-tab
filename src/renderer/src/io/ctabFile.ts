@@ -124,7 +124,7 @@ function parseTrack(t: Raw, index: number, barCount: number): Track {
     bars: [],
   } as Track;
   if (typeof t.tuningName !== 'string') delete track.tuningName;
-  for (const k of ['reverb', 'delay', 'double'] as const) {
+  for (const k of ['reverb', 'delay', 'double', 'drive'] as const) {
     if (t[k] === undefined) continue;
     track[k] = num(t[k], 0, 1, 0);
   }

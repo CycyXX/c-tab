@@ -408,6 +408,58 @@ describe('track effects', () => {
     expect(trackChannels(song.tracks).map((c) => [c.primary, c.secondary])).toEqual(fromScore);
     expect(fromScore.flat().filter((c) => c === 9).length).toBe(2); // only the drums
   });
+
+  it('drives a channel through the amp: distorted, about as loud, and quiet when silent', () => {
+    const amp = (drive: number, amplitude = 0.25) => {
+      const m = new FxMixer(SR);
+      m.setChannels([[0, { reverb: 0, delay: 0, delayBeats: 0.75, filters: [], drive }]]);
+      expect(m.active).toBe(drive > 0);
+      const src = sine(220, SR / 2).map((v) => (v / 0.25) * amplitude);
+      const out = run(m, SR / 2 / FRAMES, (ch, b) => (ch === 0 ? src.slice(b * FRAMES * 2, (b + 1) * FRAMES * 2) : null));
+      return { src, out };
+    };
+    const rms = (a: Float32Array) => Math.sqrt(energy(a, SR / 4, SR) / (SR * 0.75));
+    for (const d of [0.2, 0.6, 1]) {
+      const { src, out } = amp(d);
+      expect(out.every(Number.isFinite)).toBe(true);
+      const db = 20 * Math.log10(rms(out) / rms(src));
+      expect(Math.abs(db)).toBeLessThan(6);
+    }
+    // More drive, more distortion: the share of the sound that is not the 220 Hz sine.
+    const distortion = (a: Float32Array) => {
+      let re = 0;
+      let im = 0;
+      let total = 0;
+      for (let i = SR / 8; i < SR / 2; i++) {
+        const v = a[i * 2];
+        re += v * Math.cos((2 * Math.PI * 220 * i) / SR);
+        im += v * Math.sin((2 * Math.PI * 220 * i) / SR);
+        total += v * v;
+      }
+      const fundamental = (2 * (re * re + im * im)) / (SR / 2 - SR / 8);
+      return 1 - fundamental / total;
+    };
+    const light = distortion(amp(0.2).out);
+    const heavy = distortion(amp(1).out);
+    expect(distortion(amp(0.2).src)).toBeLessThan(0.01);
+    // (A square wave, fully clipped, has 19 % of its energy in harmonics; the cabinet takes some.)
+    expect(light).toBeGreaterThan(0.002);
+    expect(heavy).toBeGreaterThan(light * 3);
+    expect(heavy).toBeGreaterThan(0.08);
+    // Quiet notes are not lifted to full level, and silence stays silent (no hum or DC).
+    const soft = amp(0.6, 0.02);
+    expect(rms(soft.out)).toBeLessThan(rms(amp(0.6).out));
+    const m = new FxMixer(SR);
+    m.setChannels([[0, { reverb: 0, delay: 0, delayBeats: 0.75, filters: [], drive: 1 }]]);
+    const silent = run(m, 50, (ch) => (ch === 0 ? new Float32Array(FRAMES * 2) : null));
+    expect(Math.max(...Array.from(silent).map(Math.abs))).toBeLessThan(1e-6);
+  });
+
+  it('sends the drive of guitar and bass tracks, not drums', () => {
+    const list = channelEffects([{ kind: 'guitar', drive: 0.7 }, { kind: 'drums', drive: 0.7 }]);
+    expect(list[0][1].drive).toBe(0.7);
+    expect(list.find(([ch]) => ch === 9)![1].drive).toBeUndefined();
+  });
 });
 
 describe('SoundFont attenuation correction', () => {

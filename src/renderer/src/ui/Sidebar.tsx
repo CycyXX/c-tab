@@ -87,9 +87,14 @@ export function Sidebar() {
     <aside className="sidebar">
       <div className="panel-title">
         Tracks
-        <button className="small" onClick={() => runCommand('track.add')} title="Add track (Ctrl+Shift+Insert)">
-          + Add
-        </button>
+        <span className="panel-btns">
+          <button className="small" onClick={() => runCommand('view.mixer')} title="Mixer: all tracks side by side (Alt+X)">
+            Mixer
+          </button>
+          <button className="small" onClick={() => runCommand('track.add')} title="Add track (Ctrl+Shift+Insert)">
+            + Add
+          </button>
+        </span>
       </div>
       <div className="track-list">
         {tracks.map((t, i) => (

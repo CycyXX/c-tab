@@ -21,6 +21,7 @@ import { CommandPalette } from './dialogs/CommandPalette';
 import { TrainerDialog } from './dialogs/TrainerDialog';
 import { LyricsDialog } from './dialogs/LyricsDialog';
 import { ChordDialog } from './dialogs/ChordDialog';
+import { Mixer } from './Mixer';
 import {
   BendDialog,
   DynamicsDialog,
@@ -132,6 +133,7 @@ function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']
 
 export function App() {
   const fretboard = useEditor((s) => s.view.fretboard);
+  const mixer = useEditor((s) => s.view.mixer);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown, true);
@@ -216,6 +218,7 @@ export function App() {
           <div className="center">
             <ScoreArea />
             <BeatCounter />
+            {mixer && <Mixer />}
             {fretboard && <Fretboard />}
           </div>
         </div>

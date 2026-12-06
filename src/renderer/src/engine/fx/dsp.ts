@@ -10,7 +10,7 @@ export const FX_PLAYBACK_MESSAGE = 'ctab.synthFxPlayback';
 
 const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
 
-export type FilterType = 'lowshelf' | 'highshelf' | 'peaking' | 'lowpass';
+export type FilterType = 'lowshelf' | 'highshelf' | 'peaking' | 'lowpass' | 'highpass';
 
 export interface FilterSpec {
   type: FilterType;
@@ -34,6 +34,8 @@ export interface ChannelFx {
   double?: number;
   /** Varies the doubled take's drift; a track's channels share it. */
   seed?: number;
+  /** Amp drive 0..1 (missing = 0, no amp). */
+  drive?: number;
 }
 
 export type ChannelFxList = [channel: number, fx: ChannelFx][];
@@ -84,6 +86,14 @@ export function biquadCoefficients(f: FilterSpec, sampleRate: number): [number, 
       b0 = (1 - cos) / 2;
       b1 = 1 - cos;
       b2 = (1 - cos) / 2;
+      a0 = 1 + alpha;
+      a1 = -2 * cos;
+      a2 = 1 - alpha;
+      break;
+    case 'highpass':
+      b0 = (1 + cos) / 2;
+      b1 = -(1 + cos);
+      b2 = (1 + cos) / 2;
       a0 = 1 + alpha;
       a1 = -2 * cos;
       a2 = 1 - alpha;
@@ -353,6 +363,76 @@ export class Doubler {
   }
 }
 
+// ------------------------------------------------------------------ amp
+
+/**
+ * A simple guitar amp: the low end is tightened, the signal driven into a soft clipper
+ * (slightly asymmetric, which adds the even harmonics of a tube stage), then through a speaker
+ * cabinet: a little low thump, scooped low mids and a steep roll-off above about 5 kHz, which
+ * also removes the harsh, fizzy part of the clipping.
+ *
+ * The level is evened out: a note at a typical level comes out about as loud at any drive, so
+ * turning up the drive changes the sound, not the volume.
+ */
+export class Amp {
+  private pre: FilterChain;
+  private cab: FilterChain;
+  private drive = -1;
+  private gain = 1;
+  private bias = 0;
+  private makeup = 1;
+  private readonly sampleRate: number;
+
+  /** The typical level of a note from the synthesizer, kept at the output. */
+  static readonly LEVEL = 0.25;
+
+  constructor(sampleRate: number) {
+    this.sampleRate = sampleRate;
+    this.pre = new FilterChain([], sampleRate);
+    this.cab = new FilterChain(Amp.cabinet(), sampleRate);
+  }
+
+  static cabinet(): FilterSpec[] {
+    return [
+      // Also removes the DC the asymmetric clipping adds.
+      { type: 'highpass', freq: 30, gain: 0, q: 0.7 },
+      { type: 'peaking', freq: 110, gain: 3, q: 0.9 },
+      { type: 'peaking', freq: 500, gain: -4, q: 0.8 },
+      { type: 'peaking', freq: 2200, gain: 2, q: 1.2 },
+      { type: 'lowpass', freq: 5200, gain: 0, q: 0.7 },
+      { type: 'lowpass', freq: 5200, gain: 0, q: 0.7 },
+    ];
+  }
+
+  private set(drive: number) {
+    this.drive = drive;
+    // 1x … 100x: from a warm edge (5x at 20 %) through crunch (26x at 50 %) to high gain.
+    this.gain = 1 + 99 * drive * drive;
+    this.bias = 0.15 * drive;
+    // So that a note at LEVEL comes out at about LEVEL.
+    const L = Amp.LEVEL;
+    this.makeup = L / (Math.tanh(this.gain * L + this.bias) - Math.tanh(this.bias));
+    // More drive, tighter low end (a tube screamer in front of the amp does this).
+    this.pre = new FilterChain([{ type: 'highpass', freq: 40 + 160 * drive, gain: 0, q: 0.5 }], this.sampleRate);
+  }
+
+  reset() {
+    this.pre.reset();
+    this.cab.reset();
+  }
+
+  /** In place on interleaved stereo. */
+  process(s: Float32Array, frames: number, drive: number) {
+    const d = Math.max(0, Math.min(1, Number.isFinite(drive) ? drive : 0));
+    if (d !== this.drive) this.set(d);
+    this.pre.process(s, frames);
+    const { gain, bias, makeup } = this;
+    const off = Math.tanh(bias);
+    for (let i = 0; i < frames * 2; i++) s[i] = (Math.tanh(gain * s[i] + bias) - off) * makeup;
+    this.cab.process(s, frames);
+  }
+}
+
 // ------------------------------------------------------------------ mixer
 
 /**
@@ -371,6 +451,8 @@ export class FxMixer {
   private anyDelay = false;
   private anyFilter = false;
   private anyDouble = false;
+  private anyDrive = false;
+  private readonly amps = new Map<number, Amp>();
   /** Seconds mixed so far (drives the doublers' drift). */
   private time = 0;
   private readonly doublers = new Map<number, Doubler>();
@@ -390,6 +472,7 @@ export class FxMixer {
     this.doublers.clear();
     this.reverb = new Reverb(this.sampleRate);
     for (const f of this.filters.values()) f.chain.reset();
+    for (const a of this.amps.values()) a.reset();
   }
 
   setChannels(list: ChannelFxList) {
@@ -401,6 +484,8 @@ export class FxMixer {
     this.anyDelay = list.some(([, f]) => f.delay > 0);
     this.anyFilter = list.some(([, f]) => f.filters?.length > 0);
     this.anyDouble = list.some(([, f]) => (f.double ?? 0) > 0);
+    this.anyDrive = list.some(([, f]) => (f.drive ?? 0) > 0);
+    for (const ch of [...this.amps.keys()]) if (!(this.fx.get(ch)?.drive ?? 0)) this.amps.delete(ch);
     for (const ch of [...this.delays.keys()]) if (!(this.fx.get(ch)?.delay ?? 0)) this.delays.delete(ch);
     for (const ch of [...this.doublers.keys()]) if (!(this.fx.get(ch)?.double ?? 0)) this.doublers.delete(ch);
     // Keep a channel's filter state when its settings did not change (no clicks).
@@ -414,7 +499,7 @@ export class FxMixer {
 
   /** False when no channel has an effect: the synthesizer can render straight to its output. */
   get active() {
-    return this.anyReverb || this.anyDelay || this.anyFilter || this.anyDouble;
+    return this.anyReverb || this.anyDelay || this.anyFilter || this.anyDouble || this.anyDrive;
   }
 
   /** The buffer a voice on `channel` renders into during the current block. */
@@ -448,9 +533,17 @@ export class FxMixer {
 
     // Channels that fell silent start their filters from rest next time.
     if (this.anyFilter) for (const [ch, f] of this.filters) if (!this.used.has(ch)) f.chain.reset();
+    for (const [ch, a] of this.amps) if (!this.used.has(ch)) a.reset();
 
     for (const ch of this.used) {
       const s = this.scratch.get(ch)!;
+      // Amp first: the track's EQ then shapes the amp's sound, as it would on a mixing desk.
+      const drive = this.fx.get(ch)?.drive ?? 0;
+      if (drive > 0 && !tailOnly.has(ch)) {
+        let a = this.amps.get(ch);
+        if (!a) this.amps.set(ch, (a = new Amp(this.sampleRate)));
+        a.process(s, frames, drive);
+      }
       const chain = this.filters.get(ch)?.chain;
       if (chain && !chain.empty) chain.process(s, frames);
       const dbl = this.fx.get(ch)?.double ?? 0;

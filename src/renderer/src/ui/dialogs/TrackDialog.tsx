@@ -30,6 +30,7 @@ export function TrackDialog({ track }: { track: number | null }) {
   const [delayTime, setDelayTime] = useState<DelayTime>(initialFx.delayTime);
   const [eq, setEq] = useState<TrackEq>(initialFx.eq);
   const [double, setDouble] = useState(initialFx.double);
+  const [drive, setDrive] = useState(initialFx.drive);
   /** undefined = the sound's default. */
   const [ringOut, setRingOut] = useState<boolean | undefined>(existing?.ringOut);
   const isFlat = eq.low === 0 && eq.mid === 0 && eq.high === 0;
@@ -39,9 +40,9 @@ export function TrackDialog({ track }: { track: number | null }) {
   // sent again: the new ones after Apply, the old ones after Cancel.
   useEffect(() => {
     if (track === null) return;
-    const tracks = getState().song.tracks.map((t, i) => (i === track ? { ...t, reverb, delay, delayTime, eq, double } : t));
+    const tracks = getState().song.tracks.map((t, i) => (i === track ? { ...t, reverb, delay, delayTime, eq, double, drive } : t));
     sendTrackEffects(tracks);
-  }, [track, reverb, delay, delayTime, eq, double]);
+  }, [track, reverb, delay, delayTime, eq, double, drive]);
   useEffect(() => () => sendTrackEffects(getState().song.tracks), []);
   const [texts, setTexts] = useState<string[]>(() => tuning.map((p) => pitchName(p)));
 
@@ -99,6 +100,7 @@ export function TrackDialog({ track }: { track: number | null }) {
         delayTime,
         ...(isFlat ? {} : { eq }),
         ...(kind !== 'drums' && double > 0 ? { double } : {}),
+        ...(kind !== 'drums' && drive > 0 ? { drive } : {}),
         ...(kind !== 'drums' && ringOut !== undefined ? { ringOut } : {}),
       });
       return;
@@ -114,6 +116,7 @@ export function TrackDialog({ track }: { track: number | null }) {
       delayTime,
       eq: isFlat ? undefined : eq,
       double: double > 0 ? double : undefined,
+      drive: drive > 0 ? drive : undefined,
       ringOut,
     });
     if (tuningChanged) retuneTrack(track, tuning, presetName || undefined, keepPitches);
@@ -235,6 +238,12 @@ export function TrackDialog({ track }: { track: number | null }) {
         </Field>
         {kind !== 'drums' && (
           <>
+            <Field label="Amp drive">
+              <span className="inline" title="A guitar amp and speaker cabinet: from a warm edge to high gain distortion. Use it with a clean sound; 0 = no amp.">
+                <input type="range" min={0} max={100} value={Math.round(drive * 100)} onChange={(e) => setDrive(Number(e.target.value) / 100)} />
+                <span className="fx-value">{drive > 0 ? `${Math.round(drive * 100)} %` : 'Off'}</span>
+              </span>
+            </Field>
             <Field label="Double">
               <span className="inline" title="Double-tracking: the right side plays a second, slightly looser take, like two recorded guitars panned apart. Best on distorted rhythm guitars.">
                 <input type="range" min={0} max={100} value={Math.round(double * 100)} onChange={(e) => setDouble(Number(e.target.value) / 100)} />

@@ -34,7 +34,7 @@ export function installWorkerCapture() {
   window.Worker = CapturingWorker;
 }
 
-type FxTrack = Pick<Track, 'kind' | 'reverb' | 'delay' | 'delayTime' | 'eq' | 'double'> & Partial<Pick<Track, 'program'>>;
+type FxTrack = Pick<Track, 'kind' | 'reverb' | 'delay' | 'delayTime' | 'eq' | 'double' | 'drive'> & Partial<Pick<Track, 'program'>>;
 
 /** Band frequencies of the track EQ. */
 export const EQ_BANDS = { low: 200, mid: 1000, high: 3000 };
@@ -77,9 +77,10 @@ export function channelEffects(tracks: FxTrack[]): ChannelFxList {
   const channels = trackChannels(tracks);
   const list: ChannelFxList = [];
   tracks.forEach((t, i) => {
-    const { reverb, delay, delayBeats, double } = trackEffects(t);
+    const { reverb, delay, delayBeats, double, drive } = trackEffects(t);
     const fx: ChannelFx = { reverb, delay, delayBeats, filters: trackFilters(t) };
     if (double > 0 && t.kind !== 'drums') Object.assign(fx, { double, seed: i });
+    if (drive > 0 && t.kind !== 'drums') fx.drive = drive;
     const { primary, secondary } = channels[i];
     list.push([primary, fx]);
     if (secondary !== primary) list.push([secondary, fx]);
