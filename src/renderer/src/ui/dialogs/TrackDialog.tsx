@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addTrack, retuneTrack, updateTrack } from '../../editor/commands';
 import { getState } from '../../editor/store';
-import { DELAY_TIMES, EQ_RANGE_DB, FLAT_EQ, defaultProgram, programsFor, trackEffects } from '../../model/instruments';
+import { DELAY_TIMES, EQ_RANGE_DB, FLAT_EQ, defaultProgram, programsFor, ringsByDefault, trackEffects } from '../../model/instruments';
 import { parsePitch, pitchName } from '../../model/pitch';
 import { STRING_COUNTS, defaultTuning, findPresetName, tuningPresets } from '../../model/tunings';
 import type { DelayTime, StaffView, TrackEq, TrackKind } from '../../model/types';
-import { EQ_BANDS, sendTrackEffects } from '../../engine/fx/bridge';
+import { EQ_BANDS, HIGH_BASE_DB, sendTrackEffects } from '../../engine/fx/bridge';
 import { TRACK_COLORS } from '../../model/instruments';
 import { Dialog, Field } from './Dialog';
 
@@ -29,15 +29,19 @@ export function TrackDialog({ track }: { track: number | null }) {
   const [delay, setDelay] = useState(initialFx.delay);
   const [delayTime, setDelayTime] = useState<DelayTime>(initialFx.delayTime);
   const [eq, setEq] = useState<TrackEq>(initialFx.eq);
+  const [double, setDouble] = useState(initialFx.double);
+  /** undefined = the sound's default. */
+  const [ringOut, setRingOut] = useState<boolean | undefined>(existing?.ringOut);
   const isFlat = eq.low === 0 && eq.mid === 0 && eq.high === 0;
+  const rings = ringOut ?? ringsByDefault(kind, program);
 
   // Hear effect changes at once (also during playback). On close, the song's settings are
   // sent again: the new ones after Apply, the old ones after Cancel.
   useEffect(() => {
     if (track === null) return;
-    const tracks = getState().song.tracks.map((t, i) => (i === track ? { ...t, reverb, delay, delayTime, eq } : t));
+    const tracks = getState().song.tracks.map((t, i) => (i === track ? { ...t, reverb, delay, delayTime, eq, double } : t));
     sendTrackEffects(tracks);
-  }, [track, reverb, delay, delayTime, eq]);
+  }, [track, reverb, delay, delayTime, eq, double]);
   useEffect(() => () => sendTrackEffects(getState().song.tracks), []);
   const [texts, setTexts] = useState<string[]>(() => tuning.map((p) => pitchName(p)));
 
@@ -94,6 +98,8 @@ export function TrackDialog({ track }: { track: number | null }) {
         delay,
         delayTime,
         ...(isFlat ? {} : { eq }),
+        ...(kind !== 'drums' && double > 0 ? { double } : {}),
+        ...(kind !== 'drums' && ringOut !== undefined ? { ringOut } : {}),
       });
       return;
     }
@@ -107,6 +113,8 @@ export function TrackDialog({ track }: { track: number | null }) {
       delay,
       delayTime,
       eq: isFlat ? undefined : eq,
+      double: double > 0 ? double : undefined,
+      ringOut,
     });
     if (tuningChanged) retuneTrack(track, tuning, presetName || undefined, keepPitches);
   };
@@ -199,7 +207,14 @@ export function TrackDialog({ track }: { track: number | null }) {
         <Field label="EQ">
           <span className="inline eq">
             {(['low', 'mid', 'high'] as const).map((band) => (
-              <label key={band} className="eq-band" title={`${EQ_LABELS[band]}: ${band === 'low' ? 'shelf below' : band === 'high' ? 'shelf above' : 'around'} ${formatHz(EQ_BANDS[band])}`}>
+              <label
+                key={band}
+                className="eq-band"
+                title={
+                  `${EQ_LABELS[band]}: ${band === 'low' ? 'shelf below' : band === 'high' ? 'shelf above' : 'around'} ${formatHz(EQ_BANDS[band])}` +
+                  (band === 'high' && kind !== 'drums' ? `. At 0 dB the sound bank's highs are already ${-HIGH_BASE_DB} dB lower; +${-HIGH_BASE_DB} dB gives its raw sound.` : '')
+                }
+              >
                 <span>{EQ_LABELS[band]}</span>
                 <input
                   type="range"
@@ -218,6 +233,26 @@ export function TrackDialog({ track }: { track: number | null }) {
             </button>
           </span>
         </Field>
+        {kind !== 'drums' && (
+          <>
+            <Field label="Double">
+              <span className="inline" title="Double-tracking: the right side plays a second, slightly looser take, like two recorded guitars panned apart. Best on distorted rhythm guitars.">
+                <input type="range" min={0} max={100} value={Math.round(double * 100)} onChange={(e) => setDouble(Number(e.target.value) / 100)} />
+                <span className="fx-value">{Math.round(double * 100)} %</span>
+              </span>
+            </Field>
+            <Field label="Let ring">
+              <label className="inline" title="Notes keep sounding until the string is played again, a chord is strummed, the hand moves to another position, or a rest. On by default for clean and acoustic sounds.">
+                <input
+                  type="checkbox"
+                  checked={rings}
+                  onChange={(e) => setRingOut(e.target.checked === ringsByDefault(kind, program) ? undefined : e.target.checked)}
+                />
+                Notes ring until the string is played again
+              </label>
+            </Field>
+          </>
+        )}
       </div>
 
       {kind !== 'drums' && (

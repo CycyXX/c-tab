@@ -128,6 +128,10 @@ export interface Track {
   delayTime?: DelayTime;
   /** Three-band EQ in dB (default flat). */
   eq?: TrackEq;
+  /** Double-tracking 0..1: a second, slightly different take on the right (default 0). */
+  double?: number;
+  /** Notes ring until their string is played again (default: on for clean and acoustic sounds). */
+  ringOut?: boolean;
   color: string;
   view: StaffView;
   bars: Bar[];

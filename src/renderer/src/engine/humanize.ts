@@ -63,7 +63,7 @@ export function barSpans(lookup: midi.MidiTickLookup): BarSpan[] {
   return lookup.masterBars.map((m) => ({ start: m.start, end: m.end, index: m.masterBar.index }));
 }
 
-function findSpan(spans: BarSpan[], tick: number): BarSpan | null {
+export function findSpan(spans: BarSpan[], tick: number): BarSpan | null {
   let lo = 0;
   let hi = spans.length - 1;
   while (lo <= hi) {
@@ -76,7 +76,7 @@ function findSpan(spans: BarSpan[], tick: number): BarSpan | null {
 }
 
 /** The beat sounding at `offset` ticks into the bar, preferring one that contains `key`. */
-function findBeat(bars: model.Bar[], offset: number, key: number): { beat: model.Beat; note: model.Note | null } | null {
+export function findBeat(bars: model.Bar[], offset: number, key: number): { beat: model.Beat; note: model.Note | null } | null {
   let fallback: model.Beat | null = null;
   for (const bar of bars) {
     for (const voice of bar.voices) {

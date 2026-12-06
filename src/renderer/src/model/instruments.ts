@@ -55,11 +55,25 @@ export const DEFAULT_DELAY_TIME: DelayTime = '8.';
 export const FLAT_EQ: TrackEq = { low: 0, mid: 0, high: 0 };
 export const EQ_RANGE_DB = 12;
 
+/** Sounds whose notes ring on by default (nylon, steel, jazz and clean guitar). */
+export const RINGING_PROGRAMS = new Set([24, 25, 26, 27]);
+
+export function ringsByDefault(kind: TrackKind, program: number): boolean {
+  return kind === 'guitar' && RINGING_PROGRAMS.has(program);
+}
+
+/** Whether a track's notes ring until their string is played again. */
+export function letsRing(t: Pick<Track, 'kind' | 'program' | 'ringOut'>): boolean {
+  if (t.kind === 'drums') return false;
+  return t.ringOut ?? ringsByDefault(t.kind, t.program);
+}
+
 /** A track's effect settings with defaults filled in. */
-export function trackEffects(t: Pick<Track, 'reverb' | 'delay' | 'delayTime' | 'eq'>) {
+export function trackEffects(t: Pick<Track, 'reverb' | 'delay' | 'delayTime' | 'eq' | 'double'>) {
   const delayTime = t.delayTime ?? DEFAULT_DELAY_TIME;
   return {
     reverb: t.reverb ?? DEFAULT_REVERB,
+    double: t.double ?? 0,
     delay: t.delay ?? 0,
     delayTime,
     delayBeats: DELAY_TIMES.find((d) => d.value === delayTime)?.beats ?? 0.75,

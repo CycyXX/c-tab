@@ -198,7 +198,25 @@ export function toAlphaTab(song: Song, settings: Settings): ConvertedScore {
   });
 
   score.finish(settings);
+  setVibratoSpeed(settings, song.masterBars[0]?.tempo ?? song.tempo);
   return { score, refOf, beatsOf, barsOf };
+}
+
+/** Vibrato rates in cycles per second, as a guitarist plays them. */
+export const VIBRATO_HZ = { slight: 5.5, wide: 4.5, whammy: 4 };
+
+/**
+ * alphaTab sets the vibrato period in ticks, so its speed follows the tempo (twice as fast at
+ * 240 bpm as at 120). This sets the periods so vibrato keeps a natural speed at the song's tempo.
+ */
+export function setVibratoSpeed(settings: Settings, bpm: number) {
+  const ticksPerSecond = (960 * (bpm > 0 ? bpm : 120)) / 60;
+  const period = (hz: number) => Math.max(32, Math.round(ticksPerSecond / hz));
+  const v = settings.player.vibrato;
+  v.noteSlightLength = period(VIBRATO_HZ.slight);
+  v.noteWideLength = period(VIBRATO_HZ.wide);
+  v.beatSlightLength = period(VIBRATO_HZ.whammy);
+  v.beatWideLength = period(VIBRATO_HZ.whammy);
 }
 
 function convertBeat(

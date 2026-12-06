@@ -28,6 +28,8 @@ export interface NewTrackOptions {
   delay?: number;
   delayTime?: DelayTime;
   eq?: TrackEq;
+  double?: number;
+  ringOut?: boolean;
 }
 
 export function newTrack(opts: NewTrackOptions, barCount: number, index = 0): Track {
@@ -65,6 +67,8 @@ export function newTrack(opts: NewTrackOptions, barCount: number, index = 0): Tr
     ...(opts.delay !== undefined ? { delay: opts.delay } : {}),
     ...(opts.delayTime !== undefined ? { delayTime: opts.delayTime } : {}),
     ...(opts.eq !== undefined ? { eq: { ...opts.eq } } : {}),
+    ...(opts.double ? { double: opts.double } : {}),
+    ...(opts.ringOut !== undefined ? { ringOut: opts.ringOut } : {}),
     bars: Array.from({ length: barCount }, emptyBar),
   };
 }

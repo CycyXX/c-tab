@@ -747,7 +747,7 @@ export function moveTrack(index: number, dir: 1 | -1) {
 }
 
 export type TrackPatch = Partial<
-  Pick<Track, 'name' | 'program' | 'volume' | 'pan' | 'mute' | 'solo' | 'color' | 'view' | 'capo' | 'reverb' | 'delay' | 'delayTime' | 'eq'>
+  Pick<Track, 'name' | 'program' | 'volume' | 'pan' | 'mute' | 'solo' | 'color' | 'view' | 'capo' | 'reverb' | 'delay' | 'delayTime' | 'eq' | 'double' | 'ringOut'>
 >;
 
 export function updateTrack(index: number, patch: TrackPatch, label = 'Track settings', mergeKey?: string) {

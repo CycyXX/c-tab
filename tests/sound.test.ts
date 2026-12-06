@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Settings, midi } from '@coderline/alphatab';
-import { toAlphaTab, trackChannels } from '../src/renderer/src/engine/toAlphaTab';
+import { VIBRATO_HZ, setVibratoSpeed, toAlphaTab, trackChannels } from '../src/renderer/src/engine/toAlphaTab';
+import { letRingMidi } from '../src/renderer/src/engine/letRing';
 import { HUMANIZE, barSpans, humanizeMidi } from '../src/renderer/src/engine/humanize';
 import { FilterChain, FxMixer } from '../src/renderer/src/engine/fx/dsp';
 import { SOUND_VOICING, channelEffects, trackFilters } from '../src/renderer/src/engine/fx/bridge';
-import { DELAY_TIMES, trackEffects } from '../src/renderer/src/model/instruments';
+import { DELAY_TIMES, letsRing, trackEffects } from '../src/renderer/src/model/instruments';
 import { scaleAttenuation } from '../src/renderer/src/engine/soundFont';
 import { newSong } from '../src/renderer/src/model/factory';
 import type { Song } from '../src/renderer/src/model/types';
@@ -115,6 +116,120 @@ describe('humanize', () => {
   });
 });
 
+describe('let ring', () => {
+  // Strings: 0 = high E … 5 = low E. 8th notes are 480 ticks.
+  function arpeggio(): Song {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 2);
+    const e = (string: number, fret: number, extra = {}) => ({ duration: 8 as const, notes: [{ string, fret, ...extra }] });
+    song.tracks[0].bars[0].voices[0].beats = [
+      e(4, 3), //    0: C on the A string
+      e(3, 2), //  480
+      e(2, 0), //  960: open G
+      e(1, 1), // 1440
+      e(4, 3), // 1920: A string again
+      e(1, 10), // 2400: the hand moves up the neck
+      { duration: 8, notes: [] }, // 2880: rest
+      e(0, 0, { palmMute: true }), // 3360
+    ];
+    song.tracks[0].bars[1].voices[0].beats = [
+      { duration: 2, notes: [{ string: 5, fret: 3 }, { string: 4, fret: 2 }, { string: 3, fret: 0 }] },
+      { duration: 2, notes: [{ string: 0, fret: 5, bend: { kind: 'bend', points: [{ offset: 0, value: 0 }, { offset: 30, value: 4 }] } }] },
+    ];
+    return song;
+  }
+
+  it('rings each note until its string is played again, the hand moves, or a rest', () => {
+    const { file, score, spans, notes } = generate(arpeggio());
+    letRingMidi(file, score, spans, new Set([0]));
+    const ends = notes.filter((n) => n.tick < 3840).map((n) => [n.tick, n.off]);
+    // Read the new note-off ticks back from the file.
+    const offs = new Map<midi.NoteOnEvent, number>();
+    const open = new Map<number, midi.NoteOnEvent[]>();
+    for (const ev of file.tracks[0].events) {
+      if (ev.type === midi.MidiEventType.NoteOn) {
+        const on = ev as midi.NoteOnEvent;
+        open.set(on.channel * 128 + on.noteKey, [...(open.get(on.channel * 128 + on.noteKey) ?? []), on]);
+      } else if (ev.type === midi.MidiEventType.NoteOff) {
+        const off = ev as midi.NoteOffEvent;
+        const on = open.get(off.channel * 128 + off.noteKey)?.shift();
+        if (on) offs.set(on, off.tick);
+      }
+    }
+    const after = notes.filter((n) => n.tick < 3840).map((n) => [n.tick, offs.get(n.on)]);
+    expect(ends.map(([t]) => t)).toEqual([0, 480, 960, 1440, 1920, 2400, 3360]);
+    expect(after).toEqual([
+      [0, 1920], // same string again
+      [480, 2400], // fretted, and the hand moves to fret 10
+      [960, 2880], // open string: rings until the rest
+      [1440, 2400], // same string
+      [1920, 2400], // hand moves
+      [2400, 2880], // rest (its written length anyway)
+      [3360, ends[6][1]], // palm mute keeps its (already shortened) length
+    ]);
+    const ticks = file.tracks[0].events.map((ev) => ev.tick);
+    expect(ticks).toEqual([...ticks].sort((a, b) => a - b));
+  });
+
+  it('stops ringing notes at a strummed chord and leaves bent notes alone', () => {
+    const song = arpeggio();
+    song.tracks[0].bars[0].voices[0].beats[6] = { duration: 8, notes: [{ string: 3, fret: 4 }] }; // no rest
+    const { file, score, spans, notes } = generate(song);
+    const bent = notes.find((n) => n.tick === 3840 + 1920)!;
+    letRingMidi(file, score, spans, new Set([0]));
+    const openG = notes.find((n) => n.tick === 960)!;
+    const offTick = (n: { on: midi.NoteOnEvent }) => {
+      let open = 0;
+      for (const ev of file.tracks[0].events) {
+        if (ev.type === midi.MidiEventType.NoteOn && (ev as midi.NoteOnEvent).noteKey === n.on.noteKey && (ev as midi.NoteOnEvent).channel === n.on.channel) {
+          if (ev === n.on) open = 1;
+        } else if (open && ev.type === midi.MidiEventType.NoteOff && (ev as midi.NoteOffEvent).noteKey === n.on.noteKey && (ev as midi.NoteOffEvent).channel === n.on.channel) return ev.tick;
+      }
+      return -1;
+    };
+    expect(offTick(openG)).toBe(3840); // the chord in bar 2
+    expect(offTick(bent)).toBe(bent.off);
+  });
+
+  it('leaves tracks that do not ring unchanged', () => {
+    const { file, score, spans, notes } = generate(arpeggio());
+    const before = file.tracks[0].events.map((ev) => ev.tick);
+    letRingMidi(file, score, spans, new Set());
+    expect(file.tracks[0].events.map((ev) => ev.tick)).toEqual(before);
+    expect(notes.length).toBeGreaterThan(0);
+  });
+
+  it('rings on clean and acoustic sounds by default, not on distortion or bass', () => {
+    expect(letsRing({ kind: 'guitar', program: 27 })).toBe(true);
+    expect(letsRing({ kind: 'guitar', program: 25 })).toBe(true);
+    expect(letsRing({ kind: 'guitar', program: 30 })).toBe(false);
+    expect(letsRing({ kind: 'guitar', program: 30, ringOut: true })).toBe(true);
+    expect(letsRing({ kind: 'guitar', program: 27, ringOut: false })).toBe(false);
+    expect(letsRing({ kind: 'bass', program: 33 })).toBe(false);
+    expect(letsRing({ kind: 'drums', program: 0, ringOut: true })).toBe(false);
+  });
+});
+
+describe('vibrato speed', () => {
+  it('keeps the same vibrato rate at any tempo', () => {
+    const s = new Settings();
+    setVibratoSpeed(s, 120);
+    const at120 = s.player.vibrato.noteSlightLength;
+    setVibratoSpeed(s, 60);
+    // Half the ticks per second at 60 bpm, so half the ticks per cycle.
+    expect(s.player.vibrato.noteSlightLength).toBe(Math.round(at120 / 2));
+    // Ticks per second at 120 bpm: 1920.
+    expect(1920 / at120).toBeCloseTo(VIBRATO_HZ.slight, 1);
+  });
+
+  it('is set from the song tempo when the score is converted', () => {
+    const song = newSong([{ kind: 'guitar' }], 1);
+    song.tempo = 90;
+    const settings = new Settings();
+    toAlphaTab(song, settings);
+    expect(settings.player.vibrato.noteWideLength).toBe(Math.round(1440 / VIBRATO_HZ.wide));
+  });
+});
+
 describe('default sounds', () => {
   it('new guitar tracks use Clean Guitar, bass tracks Finger Bass', () => {
     const song = newSong([{ kind: 'guitar', strings: 7 }, { kind: 'bass', strings: 5 }, { kind: 'drums' }], 1);
@@ -180,11 +295,12 @@ describe('track effects', () => {
       { kind: 'bass' },
       { kind: 'drums', reverb: 0 },
     ]);
+    const highs = { type: 'highshelf', freq: 3000, gain: -12, q: 0.707 };
     expect(list).toEqual([
-      [0, { reverb: 0.5, delay: 0.3, delayBeats: 1, filters: [] }],
-      [1, { reverb: 0.5, delay: 0.3, delayBeats: 1, filters: [] }],
-      [2, { reverb: 0.25, delay: 0, delayBeats: 0.75, filters: [] }],
-      [3, { reverb: 0.25, delay: 0, delayBeats: 0.75, filters: [] }],
+      [0, { reverb: 0.5, delay: 0.3, delayBeats: 1, filters: [highs] }],
+      [1, { reverb: 0.5, delay: 0.3, delayBeats: 1, filters: [highs] }],
+      [2, { reverb: 0.25, delay: 0, delayBeats: 0.75, filters: [highs] }],
+      [3, { reverb: 0.25, delay: 0, delayBeats: 0.75, filters: [highs] }],
       [9, { reverb: 0, delay: 0, delayBeats: 0.75, filters: [] }],
     ]);
   });
@@ -219,14 +335,53 @@ describe('track effects', () => {
     expect(Math.abs(gainDb(lp, 500))).toBeLessThan(0.3);
   });
 
-  it('builds a track filter list from its sound voicing and EQ', () => {
-    expect(trackFilters({ kind: 'guitar', program: 27 })).toEqual(SOUND_VOICING[27]);
-    expect(trackFilters({ kind: 'guitar', program: 29, eq: { low: 0, mid: 0, high: 0 } })).toEqual([]);
+  it('builds a track filter list from its sound voicing and EQ, highs 12 dB down at 0 dB', () => {
+    const highs = (gain: number) => ({ type: 'highshelf', freq: 3000, gain, q: 0.707 });
+    expect(trackFilters({ kind: 'guitar', program: 27 })).toEqual([...SOUND_VOICING[27], highs(-12)]);
+    expect(trackFilters({ kind: 'guitar', program: 29, eq: { low: 0, mid: 0, high: 0 } })).toEqual([highs(-12)]);
+    // +12 on the slider gives the sound bank's raw highs: no shelf at all.
+    expect(trackFilters({ kind: 'guitar', program: 29, eq: { low: 0, mid: 0, high: 12 } })).toEqual([]);
     expect(trackFilters({ kind: 'bass', program: 33, eq: { low: 3, mid: 0, high: -4 } })).toEqual([
       { type: 'lowshelf', freq: 200, gain: 3, q: 0.707 },
-      { type: 'highshelf', freq: 3000, gain: -4, q: 0.707 },
+      highs(-16),
     ]);
+    // Drums keep their highs (cymbals) and get no voicing.
     expect(trackFilters({ kind: 'drums', program: 27 })).toEqual([]);
+    expect(trackFilters({ kind: 'drums', eq: { low: 0, mid: 0, high: -3 } })).toEqual([highs(-3)]);
+  });
+
+  it('cuts the highs of a guitar by about 12 dB with the EQ at 0', () => {
+    const f = trackFilters({ kind: 'guitar', program: 29 });
+    expect(gainDb(f, 10000)).toBeCloseTo(-12, 0);
+    expect(Math.abs(gainDb(f, 150))).toBeLessThan(0.5);
+  });
+
+  it('doubles a track: the right side becomes a drifting copy 18–26 ms late, the left stays', () => {
+    const m = new FxMixer(SR);
+    m.setChannels([[0, { reverb: 0, delay: 0, delayBeats: 0.75, filters: [], double: 1, seed: 0 }]]);
+    expect(m.active).toBe(true);
+    // A click in block 0, then silence on the channel (no voices).
+    const click = Float32Array.from({ length: FRAMES * 2 }, (_, i) => (i < 2 ? 1 : 0));
+    const out = run(m, 40, (ch, b) => (ch === 0 && b === 0 ? click : null));
+    const left = Array.from(out.filter((_, i) => i % 2 === 0));
+    const right = Array.from(out.filter((_, i) => i % 2 === 1));
+    expect(left[0]).toBe(1);
+    expect(left.slice(1).every((v) => v === 0)).toBe(true);
+    expect(right[0]).toBe(0);
+    // The copy arrives after the channel fell silent: the tail is played out.
+    const peak = right.reduce((best, v, i) => (v > right[best] ? i : best), 0);
+    expect(peak / SR).toBeGreaterThan(0.018);
+    expect(peak / SR).toBeLessThan(0.026);
+    expect(right.reduce((s, v) => s + v, 0)).toBeCloseTo(1, 2);
+  });
+
+  it('keeps both channels of a doubled track on the same drift', () => {
+    const list = channelEffects([{ kind: 'guitar', double: 0.8 }, { kind: 'drums', double: 1 }]);
+    expect(list.map(([ch, f]) => [ch, f.double, f.seed])).toEqual([
+      [0, 0.8, 0],
+      [1, 0.8, 0],
+      [9, undefined, undefined],
+    ]);
   });
 
   it('makes the clean guitar softer above a few kHz but keeps its body', () => {

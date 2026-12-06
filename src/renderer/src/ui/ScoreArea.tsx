@@ -26,6 +26,7 @@ function mixerOnlyChange(a: Song, b: Song): boolean {
         t.view === u.view &&
         t.capo === u.capo &&
         t.color === u.color &&
+        t.ringOut === u.ringOut &&
         t.kind === u.kind)
     );
   });

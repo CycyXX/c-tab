@@ -1,10 +1,10 @@
 import type { Track } from '../../model/types';
 import { trackEffects } from '../../model/instruments';
 import { trackChannels } from '../toAlphaTab';
-import { FX_MESSAGE, type ChannelFxList, type FilterSpec } from './dsp';
+import { FX_MESSAGE, type ChannelFx, type ChannelFxList, type FilterSpec } from './dsp';
 
 /**
- * Page side of the track effects: sends each MIDI channel's reverb and delay settings to
+ * Page side of the track effects: sends each MIDI channel's effect settings to
  * alphaTab's synthesizer worker (fx/worker.ts). alphaTab keeps its Worker private, so
  * installWorkerCapture() wraps window.Worker to see it being created. It must run before the
  * AlphaTabApi is created. Sending is cheap and needs no new MIDI, so changes apply during playback.
@@ -32,10 +32,17 @@ export function installWorkerCapture() {
   window.Worker = CapturingWorker;
 }
 
-type FxTrack = Pick<Track, 'kind' | 'reverb' | 'delay' | 'delayTime' | 'eq'> & Partial<Pick<Track, 'program'>>;
+type FxTrack = Pick<Track, 'kind' | 'reverb' | 'delay' | 'delayTime' | 'eq' | 'double'> & Partial<Pick<Track, 'program'>>;
 
 /** Band frequencies of the track EQ. */
 export const EQ_BANDS = { low: 200, mid: 1000, high: 3000 };
+
+/**
+ * Where the High band's 0 dB sits on guitar and bass tracks, relative to the sound bank: the
+ * raw samples are too bright, so the slider's centre is 12 dB of treble cut and +12 dB on the
+ * slider gives the raw sound. Drums keep the raw sound at 0 dB (cymbals need the highs).
+ */
+export const HIGH_BASE_DB = -12;
 
 /**
  * Fixed tone corrections per General MIDI program, applied before the track's own EQ.
@@ -51,13 +58,15 @@ export const SOUND_VOICING: Record<number, FilterSpec[]> = {
   ],
 };
 
-/** The filters for a track: its sound's voicing, then its EQ (bands at 0 dB are left out). */
+/** The filters for a track: its sound's voicing, then its EQ (bands with no effect are left out). */
 export function trackFilters(t: FxTrack): FilterSpec[] {
   const { eq } = trackEffects(t);
-  const out: FilterSpec[] = t.kind === 'drums' || t.program === undefined ? [] : [...(SOUND_VOICING[t.program] ?? [])];
+  const drums = t.kind === 'drums';
+  const out: FilterSpec[] = drums || t.program === undefined ? [] : [...(SOUND_VOICING[t.program] ?? [])];
+  const high = eq.high + (drums ? 0 : HIGH_BASE_DB);
   if (eq.low) out.push({ type: 'lowshelf', freq: EQ_BANDS.low, gain: eq.low, q: 0.707 });
   if (eq.mid) out.push({ type: 'peaking', freq: EQ_BANDS.mid, gain: eq.mid, q: 0.9 });
-  if (eq.high) out.push({ type: 'highshelf', freq: EQ_BANDS.high, gain: eq.high, q: 0.707 });
+  if (high) out.push({ type: 'highshelf', freq: EQ_BANDS.high, gain: high, q: 0.707 });
   return out;
 }
 
@@ -66,8 +75,9 @@ export function channelEffects(tracks: FxTrack[]): ChannelFxList {
   const channels = trackChannels(tracks);
   const list: ChannelFxList = [];
   tracks.forEach((t, i) => {
-    const { reverb, delay, delayBeats } = trackEffects(t);
-    const fx = { reverb, delay, delayBeats, filters: trackFilters(t) };
+    const { reverb, delay, delayBeats, double } = trackEffects(t);
+    const fx: ChannelFx = { reverb, delay, delayBeats, filters: trackFilters(t) };
+    if (double > 0 && t.kind !== 'drums') Object.assign(fx, { double, seed: i });
     const { primary, secondary } = channels[i];
     list.push([primary, fx]);
     if (secondary !== primary) list.push([secondary, fx]);

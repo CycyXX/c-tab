@@ -26,6 +26,10 @@ export interface ChannelFx {
   delayBeats: number;
   /** EQ and tone filters, applied in order before the sends. */
   filters: FilterSpec[];
+  /** Double-tracking 0..1 (missing = 0). */
+  double?: number;
+  /** Varies the doubled take's drift; a track's channels share it. */
+  seed?: number;
 }
 
 export type ChannelFxList = [channel: number, fx: ChannelFx][];
@@ -282,6 +286,58 @@ export class PingPongDelay {
   }
 }
 
+// ------------------------------------------------------------------ doubler
+
+/**
+ * Fakes a double-tracked guitar: the right side is replaced by a copy that lags 18–26 ms
+ * behind and drifts slowly, so its timing (and, very slightly, its pitch: at most about
+ * 6 cents) never quite matches the left side, like a second take panned to the other side.
+ * It works on the channel's own sound, so mute, solo, volume and pan still apply.
+ */
+export class Doubler {
+  private readonly buf: Float32Array;
+  private idx = 0;
+  private readonly phase1: number;
+  private readonly phase2: number;
+  private readonly sampleRate: number;
+  /** Frames of the delayed copy still to play after the channel fell silent. */
+  tail = 0;
+
+  constructor(sampleRate: number, seed = 0) {
+    this.sampleRate = sampleRate;
+    this.buf = new Float32Array(Math.ceil(sampleRate * 0.04) + 2);
+    this.phase1 = (seed * 2.399) % (2 * Math.PI);
+    this.phase2 = (seed * 1.618 + 1) % (2 * Math.PI);
+  }
+
+  /** Delay of the copy at time `t` seconds. */
+  delayAt(t: number) {
+    return 0.022 + 0.0025 * Math.sin(2 * Math.PI * 0.11 * t + this.phase1) + 0.001 * Math.sin(2 * Math.PI * 0.29 * t + this.phase2);
+  }
+
+  /**
+   * In place on interleaved stereo. `time` is the block's start in seconds on a clock shared by
+   * a track's channels; `hasInput` is false when the block is only the tail.
+   */
+  process(s: Float32Array, frames: number, amount: number, hasInput: boolean, time: number) {
+    const size = this.buf.length;
+    const sr = this.sampleRate;
+    const dry = 1 - amount;
+    for (let i = 0; i < frames; i++) {
+      const x = s[i * 2 + 1];
+      this.buf[this.idx] = x;
+      let rp = this.idx - this.delayAt(time + i / sr) * sr;
+      if (rp < 0) rp += size;
+      const i0 = Math.floor(rp);
+      const frac = rp - i0;
+      const y = this.buf[i0] * (1 - frac) + this.buf[i0 + 1 === size ? 0 : i0 + 1] * frac;
+      s[i * 2 + 1] = x * dry + y * amount;
+      if (++this.idx >= size) this.idx = 0;
+    }
+    this.tail = hasInput ? size : Math.max(0, this.tail - frames);
+  }
+}
+
 // ------------------------------------------------------------------ mixer
 
 /**
@@ -299,6 +355,10 @@ export class FxMixer {
   private anyReverb = false;
   private anyDelay = false;
   private anyFilter = false;
+  private anyDouble = false;
+  /** Seconds mixed so far (drives the doublers' drift). */
+  private time = 0;
+  private readonly doublers = new Map<number, Doubler>();
   private readonly sampleRate: number;
 
   constructor(sampleRate: number) {
@@ -311,7 +371,9 @@ export class FxMixer {
     this.anyReverb = list.some(([, f]) => f.reverb > 0);
     this.anyDelay = list.some(([, f]) => f.delay > 0);
     this.anyFilter = list.some(([, f]) => f.filters?.length > 0);
+    this.anyDouble = list.some(([, f]) => (f.double ?? 0) > 0);
     for (const ch of [...this.delays.keys()]) if (!(this.fx.get(ch)?.delay ?? 0)) this.delays.delete(ch);
+    for (const ch of [...this.doublers.keys()]) if (!(this.fx.get(ch)?.double ?? 0)) this.doublers.delete(ch);
     // Keep a channel's filter state when its settings did not change (no clicks).
     for (const ch of [...this.filters.keys()]) if (!this.fx.has(ch)) this.filters.delete(ch);
     for (const [ch, f] of list) {
@@ -323,7 +385,7 @@ export class FxMixer {
 
   /** False when no channel has an effect: the synthesizer can render straight to its output. */
   get active() {
-    return this.anyReverb || this.anyDelay || this.anyFilter;
+    return this.anyReverb || this.anyDelay || this.anyFilter || this.anyDouble;
   }
 
   /** The buffer a voice on `channel` renders into during the current block. */
@@ -347,6 +409,14 @@ export class FxMixer {
     const send = this.send;
     send.fill(0, 0, n);
 
+    // A doubled channel that fell silent still has its delayed copy to play out.
+    const tailOnly = new Set<number>();
+    for (const [ch, d] of this.doublers) {
+      if (this.used.has(ch) || d.tail <= 0) continue;
+      this.target(ch, frames);
+      tailOnly.add(ch);
+    }
+
     // Channels that fell silent start their filters from rest next time.
     if (this.anyFilter) for (const [ch, f] of this.filters) if (!this.used.has(ch)) f.chain.reset();
 
@@ -354,6 +424,12 @@ export class FxMixer {
       const s = this.scratch.get(ch)!;
       const chain = this.filters.get(ch)?.chain;
       if (chain && !chain.empty) chain.process(s, frames);
+      const dbl = this.fx.get(ch)?.double ?? 0;
+      if (dbl > 0) {
+        let d = this.doublers.get(ch);
+        if (!d) this.doublers.set(ch, (d = new Doubler(this.sampleRate, (this.fx.get(ch)?.seed ?? ch) + 1)));
+        d.process(s, frames, Math.min(1, dbl), !tailOnly.has(ch), this.time);
+      }
       const r = this.fx.get(ch)?.reverb ?? 0;
       for (let i = 0; i < n; i++) out[pos + i] += s[i];
       if (r > 0) for (let i = 0; i < n; i++) send[i] += s[i] * r;
@@ -372,5 +448,6 @@ export class FxMixer {
 
     if (this.anyReverb) this.reverb.process(send, frames, out, pos);
     this.used.clear();
+    this.time += frames / this.sampleRate;
   }
 }

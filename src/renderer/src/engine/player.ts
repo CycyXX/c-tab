@@ -5,6 +5,8 @@ import { editorHooks } from '../editor/commands';
 import type { Cursor } from '../editor/store';
 import type { ScoreView } from './scoreView';
 import { barSpans, humanizeMidi, isHumanizeEnabled } from './humanize';
+import { letRingMidi } from './letRing';
+import { letsRing } from '../model/instruments';
 
 /**
  * Playback: wraps alphaTab's synthesizer and keeps an optional reference recording
@@ -42,9 +44,18 @@ export class Player {
     api.midiLoad.on((file) => {
       const score = api.score;
       const lookup = api.tickCache;
-      if (!isHumanizeEnabled() || !score || !lookup) return;
+      if (!score || !lookup) return;
+      const spans = barSpans(lookup);
+      const ringing = new Set<number>();
+      getState().song.tracks.forEach((t, i) => letsRing(t) && ringing.add(i));
       try {
-        humanizeMidi(file, score, barSpans(lookup));
+        letRingMidi(file, score, spans, ringing);
+      } catch (e) {
+        console.warn('Let ring failed', e);
+      }
+      if (!isHumanizeEnabled()) return;
+      try {
+        humanizeMidi(file, score, spans);
       } catch (e) {
         console.warn('Humanize failed', e);
       }
