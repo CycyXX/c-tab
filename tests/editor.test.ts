@@ -525,6 +525,14 @@ describe('command palette and shortcuts', () => {
     }
     expect(findBinding('H')?.command).toBe('note.hammer');
     expect(findBinding('Ctrl+Shift+P')?.command).toBe('app.palette');
+    // Swiss "+" (Shift+1) still works when zoom in no longer uses Ctrl++.
+    try {
+      setKeymapOverrides({ [bindingId('view.zoomIn')]: ['Ctrl+Z'] });
+      const swissPlus = eventToKeys({ key: '+', code: 'Digit1', shiftKey: true, ctrlKey: false, altKey: false, metaKey: false } as KeyboardEvent);
+      expect(findBinding(swissPlus!)?.command).toBe('note.longer');
+    } finally {
+      setKeymapOverrides({});
+    }
   });
 });
 
@@ -596,5 +604,63 @@ describe('export (B5)', () => {
     expect(staff.map((l) => l.slice(0, 3))).toEqual(['HH|', 'SN|', 'BD|']);
     expect(staff[1]).toContain('O');
     expect(staff[2]).toMatch(/^BD\|-o/);
+  });
+});
+
+describe('grace notes (B1)', () => {
+  const fillBar0 = (frets: number[]) => {
+    for (const f of frets) {
+      cmd.setFret(f);
+      cmd.moveBeat(1);
+    }
+  };
+  const voice0 = (bar = 0) => getState().song.tracks[0].bars[bar].voices[0];
+
+  it('adds a grace note before the beat without changing the bar length', () => {
+    fillBar0([1, 2, 3, 4]);
+    setState({ cursor: { ...getState().cursor, bar: 0, beat: 2 } });
+    cmd.graceNote();
+    expect(getState().cursor.beat).toBe(2);
+    cmd.setFret(5);
+    const v = voice0();
+    expect(v.beats.map((b) => b.grace ?? '-')).toEqual(['-', '-', 'before', '-', '-']);
+    expect(v.beats[2].notes[0].fret).toBe(5);
+    expect(voiceTicks(v)).toBe(barTicks(getState().song.masterBars[0]));
+    expect(beats(0, 1)).toBe('');
+    cmd.toggleGraceOnBeat();
+    expect(voice0().beats[2].grace).toBe('on');
+    // Shift+G on a grace note makes it a normal 16th; the end of the last beat is tied over.
+    cmd.graceNote();
+    expect(voice0().beats[2].grace).toBeUndefined();
+    expect(beats(0, 1)).toBe('16:0/4t');
+  });
+
+  it('moves a grace note to the next bar together with its note', () => {
+    fillBar0([1, 2, 3, 4]);
+    setState({ cursor: { ...getState().cursor, bar: 0, beat: 3 } });
+    cmd.graceNote();
+    cmd.setFret(2);
+    setState({ cursor: { ...getState().cursor, bar: 0, beat: 0 } });
+    cmd.insertBeat();
+    const next = getState().song.tracks[0].bars[1].voices[0].beats;
+    expect(next[0].grace).toBe('before');
+    expect(next[1].notes[0].fret).toBe(4);
+    expect(voice0().beats.some((b) => b.grace)).toBe(false);
+  });
+
+  it('keeps grace notes through Guitar Pro, the .ctab file and text tab', () => {
+    fillBar0([1, 2, 3, 4]);
+    setState({ cursor: { ...getState().cursor, bar: 0, beat: 1 } });
+    cmd.graceNote();
+    cmd.setFret(0);
+    const song = getState().song;
+    const back = importScoreBytes(exportGuitarPro(song), new Settings());
+    expect(back.tracks[0].bars[0].voices[0].beats.map((b) => b.grace ?? '-')).toEqual(['-', 'before', '-', '-', '-']);
+    const raw = JSON.parse(serializeSong(song));
+    raw.tracks[0].bars[0].voices[0].beats[0].grace = 'sideways';
+    const parsed = parseSong(JSON.stringify(raw));
+    expect(parsed.tracks[0].bars[0].voices[0].beats.map((b) => b.grace ?? '-')).toEqual(['-', 'before', '-', '-', '-']);
+    const top = asciiTab(song, { header: false }).split('\n').find((l) => l.startsWith('e|'))!;
+    expect(top).toMatch(/^e\|-1----0-2----3/);
   });
 });

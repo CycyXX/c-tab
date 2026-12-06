@@ -84,7 +84,7 @@ function recentFiles(): string[] {
 }
 
 function refreshMenu() {
-  if (win) Menu.setApplicationMenu(buildMenu(win, recentFiles()));
+  if (win) Menu.setApplicationMenu(buildMenu(win, recentFiles(), (readSettings().app as { keymap?: unknown } | undefined)?.keymap));
 }
 
 async function readOpened(path: string): Promise<OpenedFile> {
@@ -292,6 +292,8 @@ function registerIpc() {
   ipcMain.handle('settings:get', () => readSettings().app ?? {});
   ipcMain.handle('settings:set', async (_e, appSettings: Record<string, unknown>) => {
     await writeSettings({ ...readSettings(), app: appSettings });
+    // The menu shows the shortcuts, which may have changed.
+    refreshMenu();
   });
 }
 

@@ -1,15 +1,24 @@
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
+import { toAccelerator } from './accelerator';
 
 /**
  * The native menu. Shortcuts are shown as labels only (registerAccelerator: false):
  * the renderer's keymap handles keys itself, so typing in a dialog's text field never
  * triggers a song command.
  */
-export function buildMenu(win: BrowserWindow, recent: string[]): Menu {
+export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown = {}): Menu {
   const send = (cmd: string, arg?: unknown) => () => win.webContents.send('menu', cmd, arg);
+  // Shortcuts the user changed (Help > Keyboard Shortcuts) replace the default labels.
+  const changed = keymap && typeof keymap === 'object' ? (keymap as Record<string, unknown>) : {};
+  const shown = (cmd: string, arg: unknown, fallback?: string) => {
+    const id = `${cmd}|${JSON.stringify(arg ?? null)}`;
+    if (!(id in changed)) return fallback;
+    const keys = changed[id];
+    return Array.isArray(keys) && typeof keys[0] === 'string' ? toAccelerator(keys[0]) : undefined;
+  };
   const item = (label: string, cmd: string, accelerator?: string, arg?: unknown): MenuItemConstructorOptions => ({
     label,
-    accelerator,
+    accelerator: shown(cmd, arg, accelerator),
     registerAccelerator: false,
     click: send(cmd, arg),
   });
@@ -99,6 +108,8 @@ export function buildMenu(win: BrowserWindow, recent: string[]): Menu {
         item('Dotted', 'note.dot', '.'),
         item('Triplet', 'note.triplet', 'T'),
         item('Tuplet…', 'note.tuplet', 'Shift+T'),
+        item('Grace Note', 'note.grace', 'Shift+G'),
+        item('Grace Note on the Beat', 'note.graceOnBeat'),
         sep,
         item('Tie', 'note.tie', 'Shift+L'),
         item('Hammer-on / Pull-off', 'note.hammer', 'H'),

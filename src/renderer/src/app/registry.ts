@@ -108,6 +108,8 @@ export const COMMANDS: Record<string, CommandDef> = {
 
   // Effects
   'note.tie': { label: 'Tie', group: 'Effects', run: () => cmd.toggleNoteFlag('tie') },
+  'note.grace': { label: 'Grace note (add before / make normal)', group: 'Effects', run: cmd.graceNote },
+  'note.graceOnBeat': { label: 'Grace note on the beat / before the beat', group: 'Effects', run: cmd.toggleGraceOnBeat },
   'note.hammer': { label: 'Hammer-on / pull-off', group: 'Effects', run: () => cmd.toggleNoteFlag('hammer') },
   'note.slide': { label: 'Slide (press again to cycle type)', group: 'Effects', run: cmd.cycleSlide },
   'note.bend': { label: 'Bend…', group: 'Effects', run: open({ type: 'bend' }) },

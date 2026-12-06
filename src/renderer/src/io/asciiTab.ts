@@ -188,9 +188,13 @@ function layoutBar(song: Song, track: Track, b: number, rows: number[], firstOfE
   bar.voices.forEach((v, voice) => {
     let t = 0;
     v.beats.forEach((beat, index) => {
-      const col = byTick.get(key(t)) ?? { tick: t, beats: [] };
+      // Grace notes take no time: each gets its own column just before the next beat.
+      let graces = 0;
+      if (beat.grace) for (let k = index; k < v.beats.length && v.beats[k].grace; k++) graces++;
+      const at = t - graces * 0.01;
+      const col = byTick.get(key(at)) ?? { tick: at, beats: [] };
       col.beats.push({ beat, voice, index });
-      byTick.set(key(t), col);
+      byTick.set(key(at), col);
       t += beatTicks(beat);
     });
     end = Math.max(end, t);

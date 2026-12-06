@@ -243,7 +243,9 @@ function convertBeat(
   const ab = new model.Beat();
   ab.duration = beat.duration as unknown as model.Duration;
   ab.dots = beat.dots ?? 0;
-  if (beat.tuplet) {
+  if (beat.grace) {
+    ab.graceType = beat.grace === 'on' ? model.GraceType.OnBeat : model.GraceType.BeforeBeat;
+  } else if (beat.tuplet) {
     ab.tupletNumerator = beat.tuplet[0];
     ab.tupletDenominator = beat.tuplet[1];
   }

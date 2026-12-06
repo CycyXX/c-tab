@@ -60,6 +60,11 @@ export interface Beat {
   dots?: 0 | 1 | 2;
   /** Tuplet as [notes, inSpaceOf], e.g. [3, 2] for a triplet. */
   tuplet?: [number, number];
+  /**
+   * Grace note: takes no time in the bar and is played just before the next beat
+   * ('before') or on it, delaying the main note a little ('on').
+   */
+  grace?: 'before' | 'on';
   notes: Note[];
   text?: string;
   chord?: string;

@@ -16,7 +16,6 @@ export function importScoreBytes(data: Uint8Array, settings: Settings, warnings:
 
 /** Counts of things the import had to leave out or change. */
 interface ImportLosses {
-  grace: number;
   shortened: number;
   unplaced: number;
 }
@@ -102,9 +101,8 @@ export function fromAlphaTab(score: model.Score, warnings: string[] = []): Song 
     if (i > 0 && i < masterBars.length) masterBars[i].lineBreak = true;
   });
 
-  const losses: ImportLosses = { grace: 0, shortened: 0, unplaced: 0 };
+  const losses: ImportLosses = { shortened: 0, unplaced: 0 };
   const tracks: Track[] = score.tracks.map((t, ti) => convertTrack(t, ti, masterBars.length, losses));
-  if (losses.grace) warnings.push(`${losses.grace} grace note${losses.grace > 1 ? 's were' : ' was'} left out.`);
   if (losses.shortened)
     warnings.push(`${losses.shortened} note${losses.shortened > 1 ? 's' : ''} shorter than a 64th or longer than a whole note changed length.`);
   if (losses.unplaced)
@@ -160,12 +158,11 @@ function convertTrack(t: model.Track, index: number, barCount: number, losses: I
         const beats: Beat[] = [];
         for (const b of v.beats) {
           if (b.isEmpty) continue;
-          if (b.graceType !== model.GraceType.None) {
-            losses.grace++;
-            continue;
-          }
           if (DURATION_MAP[b.duration] !== (b.duration as number)) losses.shortened++;
           const beat = convertBeat(b, track, n, drums, notationOnly, losses);
+          if (b.graceType === model.GraceType.OnBeat) beat.grace = 'on';
+          else if (b.graceType !== model.GraceType.None) beat.grace = 'before';
+          if (beat.grace) delete beat.tuplet;
           if (b.dynamics !== lastDyn) {
             if (DYN[b.dynamics]) beat.dynamics = DYN[b.dynamics];
             lastDyn = b.dynamics;

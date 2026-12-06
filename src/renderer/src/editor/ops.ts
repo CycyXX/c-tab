@@ -150,6 +150,12 @@ export function reflowVoice(song: Song, track: number, voiceIdx: number, fromBar
       }
       break;
     }
+    // Grace notes go to the next bar with the note they lead into.
+    if (i < queue.length)
+      while (i > 0 && queue[i - 1].grace && kept[kept.length - 1] === queue[i - 1]) {
+        kept.pop();
+        i--;
+      }
     carry.push(...queue.slice(i));
     // Unchanged bar and nothing left over: done.
     if (carry.length === 0 && kept.length === voice.beats.length && kept.every((b, k) => b === voice.beats[k])) return;

@@ -404,6 +404,38 @@ export function setTuplet(t: [number, number] | undefined) {
     applyToBeats(t ? `Tuplet ${t[0]}:${t[1]}` : 'No tuplet', (x) => void (t ? (x.tuplet = [t[0], t[1]]) : delete x.tuplet));
 }
 
+/**
+ * On a normal beat: adds an empty grace note before it, with the cursor on it, so the
+ * next digits give its fret. On a grace note: makes it a normal note again.
+ */
+export function graceNote() {
+  const st = s();
+  if (cursorBeat(st.song, st.cursor)?.grace) {
+    applyToBeats('Normal note', (x) => void delete x.grace);
+    return;
+  }
+  edit('Grace note', (song, c) => {
+    const v = voiceOf(song as Song, c.track, c.bar, c.voice);
+    const at = Math.min(c.beat, v.beats.length);
+    v.beats.splice(at, 0, { duration: 16, grace: 'before', notes: [] });
+    return { ...c, beat: at };
+  });
+}
+
+/** Switches grace notes between "before the beat" and "on the beat". */
+export function toggleGraceOnBeat() {
+  const st = s();
+  const b = cursorBeat(st.song, st.cursor);
+  if (!b?.grace) {
+    setState({ status: 'Not a grace note (Shift+G adds one)' });
+    return;
+  }
+  const next = b.grace === 'on' ? 'before' : 'on';
+  applyToBeats(next === 'on' ? 'Grace note on the beat' : 'Grace note before the beat', (x) => {
+    if (x.grace) x.grace = next;
+  });
+}
+
 export function toggleTriplet() {
   const st = s();
   const b = cursorBeat(st.song, st.cursor);

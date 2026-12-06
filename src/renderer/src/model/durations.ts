@@ -22,8 +22,9 @@ export const DURATION_NAMES: Record<DurationValue, string> = {
  */
 export const TICK_EPS = 0.5;
 
-/** A beat's length in ticks; exact, so fractional for tuplets such as 5:4 or 7:4. */
-export function beatTicks(beat: Pick<Beat, 'duration' | 'dots' | 'tuplet'>): number {
+/** A beat's length in ticks; exact, so fractional for tuplets such as 5:4 or 7:4. Grace notes take none. */
+export function beatTicks(beat: Pick<Beat, 'duration' | 'dots' | 'tuplet' | 'grace'>): number {
+  if (beat.grace) return 0;
   let t = WHOLE_TICKS / beat.duration;
   if (beat.dots === 1) t *= 1.5;
   else if (beat.dots === 2) t *= 1.75;

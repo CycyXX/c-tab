@@ -44,6 +44,7 @@ export function StatusBar() {
         {DURATION_NAMES[dur]}
         {(beat?.dots ?? input.dots) ? ' dotted' : ''}
         {tupletName(beat ? beat.tuplet : input.tuplet)}
+        {beat?.grace ? (beat.grace === 'on' ? ' grace note (on the beat)' : ' grace note') : ''}
       </span>
       {cursor.voice > 0 && <span className="warn">Voice 2</span>}
       {fill && <span className={fill === 'Bar too long' ? 'error' : 'warn'}>{fill}</span>}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { toAccelerator } from '../src/main/accelerator';
 import { PathPolicy, isNetworkPath } from '../src/main/paths';
 
 describe('file access from the renderer', () => {
@@ -29,5 +30,17 @@ describe('file access from the renderer', () => {
     expect(p.writeRefusal(`${abs}evil.exe`, ['ctab'])).toMatch(/\.ctab/);
     expect(p.writeRefusal(`${abs}song.CTAB`, ['ctab'])).toBeNull();
     expect(p.writeRefusal('\\\\server\\x\\song.ctab', ['ctab'])).toMatch(/network/);
+  });
+});
+
+describe('menu shortcut labels', () => {
+  it('converts keymap keys to Electron accelerators', () => {
+    expect(toAccelerator('Ctrl+Shift+ArrowUp')).toBe('Ctrl+Shift+Up');
+    expect(toAccelerator('Shift+G')).toBe('Shift+G');
+    expect(toAccelerator('+')).toBe('Plus');
+    expect(toAccelerator('Ctrl++')).toBe('Ctrl+Plus');
+    expect(toAccelerator('Escape')).toBe('Esc');
+    expect(toAccelerator('Ctrl+?')).toBe('Ctrl+?');
+    expect(toAccelerator('Ctrl+é')).toBeUndefined();
   });
 });

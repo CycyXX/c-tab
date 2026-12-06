@@ -72,6 +72,7 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Rest, fill bar with rests | R, Shift+R |
 | Voice 1 / 2 | Alt+V |
 | Tie | Shift+L |
+| Grace note: add one before the beat (type its fret next), or press on a grace note to make it normal | Shift+G |
 | Hammer-on/pull-off, slide, bend | H, S, B (press S again: shift slide, which picks the target note, then slide out down / up) |
 | Vibrato, wide vibrato | V, Shift+V |
 | Palm mute, let ring | P, L |
@@ -97,7 +98,6 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Zoom | Ctrl+= / Ctrl+− / Ctrl+0 |
 
 ## Limitations
-- Grace notes in imported Guitar Pro files are skipped. The import tells you how many notes it left out or changed.
 - Staves without tablature (MusicXML, piano, vocals) are imported onto a standard guitar or bass tuning; notes that don't fit are left out.
 - Editing during playback stops playback. Pan changes take effect after the next edit.
 - All drum tracks play on the General MIDI drum channel, so their mute, solo and effects act on all drum tracks together.

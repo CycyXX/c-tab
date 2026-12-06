@@ -53,6 +53,7 @@ export const DEFAULT_BINDINGS: Binding[] = [
 
   // Effects
   { keys: 'Shift+L', command: 'note.tie' },
+  { keys: 'Shift+G', command: 'note.grace' },
   { keys: 'H', command: 'note.hammer' },
   { keys: 'S', command: 'note.slide' },
   { keys: 'B', command: 'note.bend' },
@@ -158,7 +159,8 @@ let byKeys = new Map<string, Binding>();
 /** Symbol keys that have a binding, such as "+" and "?". */
 let BOUND_SYMBOLS = new Set<string>();
 
-const lastKey = (keys: string) => keys.slice(keys.lastIndexOf('+', keys.length - 2) + 1);
+/** The key without its modifiers: "Ctrl++" → "+", "+" → "+". */
+const lastKey = (keys: string) => (keys.length <= 1 ? keys : keys.slice(keys.lastIndexOf('+', keys.length - 2) + 1));
 
 function rebuild() {
   byKeys = new Map(BINDINGS.map((b) => [b.keys, b]));
@@ -243,7 +245,7 @@ function isTextInput(el: EventTarget | null): boolean {
 export function findBinding(keys: string): Binding | undefined {
   const b = byKeys.get(keys);
   if (b) return b;
-  const key = keys.slice(keys.lastIndexOf('+', keys.length - 2) + 1);
+  const key = lastKey(keys);
   // Digits too: on AZERTY layouts the digits themselves need Shift.
   const symbolOrDigit = key.length === 1 && !/[A-Z]/.test(key);
   return symbolOrDigit && keys.includes('Shift+') ? byKeys.get(keys.replace('Shift+', '')) : undefined;

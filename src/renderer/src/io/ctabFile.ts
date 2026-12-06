@@ -148,6 +148,8 @@ function parseBeat(b: Raw, track: Track): Beat {
   if (Array.isArray(tp) && tp.length === 2 && tp.every((x) => Number.isInteger(x) && x >= 1 && x <= 32) && tp[0] !== tp[1])
     beat.tuplet = [tp[0], tp[1]];
   else delete beat.tuplet;
+  if (b.grace === 'before' || b.grace === 'on') beat.grace = b.grace;
+  else delete beat.grace;
   // One note per string, inside the track's strings and frets.
   const notes = new Map<number, Note>();
   for (const n of arr(b.notes)) {
