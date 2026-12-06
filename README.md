@@ -44,7 +44,7 @@ Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several t
 - **Focus** plays the track the cursor is in at full volume and the other tracks quieter, so you can hear your part in the band.
 - While playing, the bar number and a light for each beat show in the top right corner of the score.
 - The sidebar has mute, solo, volume and pan for each track.
-- **Ref** attaches a recording of your song (mp3/wav/ogg/flac/m4a). It plays in sync with the tab and follows the speed setting without changing pitch. Set the offset to where bar 1 starts. The crossfader balances recording and tab.
+- **Ref** attaches a recording of your song (mp3/wav/ogg/flac/m4a). It plays in sync with the tab and follows the speed setting without changing pitch. Set the offset to where bar 1 starts. The crossfader balances recording and tab. If the recording speeds up or slows down (a live band), press **Ctrl+T** while playing each time you hear a new bar start; when playback stops, the recording is stretched between the tapped bars to follow the tab.
 - The built-in sound bank is MuseScore General. You can load any other GM SoundFont (.sf2/.sf3) in **Preferences** (Ctrl+,).
 - Each track has its own **Reverb** and **Delay** (with a delay time that follows the tempo: 1/2, dotted 1/4, 1/4, 1/4 triplet, dotted 1/8, 1/8, 1/8 triplet or 1/16), and a three-band **EQ** (Low shelf at 200 Hz, Mid at 1 kHz, High shelf at 3 kHz, ±12 dB; double-click a slider or press Flat to reset). The sound bank is too bright, so on guitar and bass tracks the High band's 0 dB already means 12 dB less treble than the raw samples; +12 dB gives the raw sound. Drums keep their full highs at 0 dB. Guitar and bass tracks also have **Double**: the right side plays a second, slightly looser take (18–26 ms late, drifting slowly), like two recorded guitars panned apart. Use it on distorted rhythm guitars. Set them in the track dialog (double-click the track or F7). You hear changes at once, also during playback. New tracks start with 25 % reverb, no delay and a flat EQ. A gentle compressor and a limiter on the whole mix keep it together and stop clipping. None of this affects the reference recording.
 - New guitar tracks use the Clean Guitar sound. Change it under **Sound** in the track dialog. The built-in bank's Clean Guitar has a harsh, fizzy top end, so C-Tab softens it a little above 2.5 kHz and rolls it off above 7 kHz (before the track's own EQ).
@@ -94,6 +94,7 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Copy, cut, paste, paste-insert, duplicate | Ctrl+C, X, V, Shift+V, D |
 | Undo / redo | Ctrl+Z / Ctrl+Y |
 | Play from the current bar / pause, play from cursor, loop | Space, Ctrl+Space, Ctrl+L |
+| Sync the recording: a bar starts now (while playing) | Ctrl+T |
 | Hear notes while editing on/off | Ctrl+Shift+H |
 | Metronome, count-in, slower / faster | C, Ctrl+Shift+M, F8 / F9 |
 | Tab + notation / tab / notation | Alt+1 / 2 / 3 |

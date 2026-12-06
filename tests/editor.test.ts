@@ -12,6 +12,7 @@ import { parseSong, serializeSong, suggestedFileName } from '../src/renderer/src
 import { exportMidi } from '../src/renderer/src/io/midiExport';
 import { exportGuitarPro } from '../src/renderer/src/io/gpExport';
 import { asciiTab } from '../src/renderer/src/io/asciiTab';
+import { applyTaps, barTimeline, recordingAt, syncAnchors } from '../src/renderer/src/engine/referenceSync';
 import { toAlphaTab } from '../src/renderer/src/engine/toAlphaTab';
 import { fromAlphaTab, importScoreBytes } from '../src/renderer/src/engine/fromAlphaTab';
 
@@ -662,5 +663,50 @@ describe('grace notes (B1)', () => {
     expect(parsed.tracks[0].bars[0].voices[0].beats.map((b) => b.grace ?? '-')).toEqual(['-', 'before', '-', '-', '-']);
     const top = asciiTab(song, { header: false }).split('\n').find((l) => l.startsWith('e|'))!;
     expect(top).toMatch(/^e\|-1----0-2----3/);
+  });
+});
+
+describe('recording sync points (B2)', () => {
+  // Four 4/4 bars at 120 BPM: two seconds each; bars 2-3 repeated once.
+  const lookups = [0, 1, 2, 1, 2, 3].map((bar, i) => ({ bar, startTick: i * 3840, endTick: (i + 1) * 3840, tempo: 120 }));
+  const timeline = barTimeline(lookups);
+
+  it('times the bars in play order', () => {
+    expect(timeline.map((b) => [b.bar, b.start])).toEqual([[0, 0], [1, 2], [2, 4], [1, 6], [2, 8], [3, 10]]);
+  });
+
+  it('follows the offset alone, then stretches the recording between sync points', () => {
+    expect(recordingAt(syncAnchors(timeline, { offsetMs: 1500 }), 3)).toEqual({ time: 4.5, slope: 1 });
+    // The recording reaches bar 3 (first play at 4 s) at 9.5 s: 8 s of recording for 4 s of tab.
+    const anchors = syncAnchors(timeline, { offsetMs: 1500, syncPoints: [{ bar: 2, ms: 9500 }] });
+    expect(recordingAt(anchors, 2)).toEqual({ time: 5.5, slope: 2 });
+    // Past the last point it keeps that speed.
+    expect(recordingAt(anchors, 5).time).toBeCloseTo(11.5);
+    // A point that would run the recording backwards is ignored.
+    expect(syncAnchors(timeline, { offsetMs: 1500, syncPoints: [{ bar: 2, ms: 1000 }] }).length).toBe(1);
+  });
+
+  it('turns taps into sync points, replacing the tapped range and keeping first plays', () => {
+    const ref = { offsetMs: 0, syncPoints: [{ bar: 1, ms: 2100 }, { bar: 3, ms: 9000 }] };
+    const next = applyTaps(timeline, ref, [
+      { index: 0, r: 0.25 },
+      { index: 1, r: 2.4 },
+      { index: 2, r: 4.6 },
+      { index: 3, r: 6.7 }, // bar 2 (index 1) played again: its first tap counts
+    ]);
+    expect(next).toEqual({ offsetMs: 250, syncPoints: [{ bar: 1, ms: 2400 }, { bar: 2, ms: 4600 }, { bar: 3, ms: 9000 }] });
+    // A mistimed tap that goes back in time is dropped.
+    expect(applyTaps(timeline, { offsetMs: 0 }, [{ index: 1, r: 2 }, { index: 2, r: 1.5 }]).syncPoints).toEqual([{ bar: 1, ms: 2000 }]);
+  });
+
+  it('keeps valid sync points in the file and drops broken ones', () => {
+    const s = JSON.parse(serializeSong(getState().song));
+    s.reference = {
+      path: 'C:/song.mp3',
+      offsetMs: 500,
+      volume: 1,
+      syncPoints: [{ bar: 1, ms: 2600 }, { bar: 1, ms: 3000 }, { bar: 2, ms: 2000 }, { bar: 3, ms: 'x' }, { bar: 3, ms: 7000 }, { bar: 99, ms: 9000 }],
+    };
+    expect(parseSong(JSON.stringify(s)).reference?.syncPoints).toEqual([{ bar: 1, ms: 2600 }, { bar: 3, ms: 7000 }]);
   });
 });

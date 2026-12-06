@@ -1,7 +1,7 @@
 {
   "name": "c-tab",
   "productName": "C-Tab",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Tab and notation editor for guitar and bass",
   "main": "./out/main/index.js",
   "private": true,

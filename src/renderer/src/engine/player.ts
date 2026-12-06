@@ -1,5 +1,5 @@
 import * as alphaTab from '@coderline/alphatab';
-import { getState, setState } from '../editor/store';
+import { edit, getState, setState } from '../editor/store';
 import { selectionRange } from '../editor/selection';
 import { editorHooks } from '../editor/commands';
 import type { Cursor } from '../editor/store';
@@ -8,6 +8,7 @@ import { barSpans, humanizeMidi, isHumanizeEnabled } from './humanize';
 import { letRingMidi } from './letRing';
 import { letsRing } from '../model/instruments';
 import { resetEffects, sendPlaybackSpeed } from './fx/bridge';
+import { applyTaps, barTimeline, recordingAt, syncAnchors, type SyncAnchor, type Tap, type TimelineBar } from './referenceSync';
 
 /**
  * Playback: wraps alphaTab's synthesizer and keeps an optional reference recording
@@ -27,6 +28,14 @@ export class Player {
   private pendingPlay: (() => void) | null = null;
   /** The last reported play position, to work out the current beat between updates. */
   private clock = { tick: 0, at: 0, tempo: 120 };
+  /** Bars in play order with their start times, for the current MIDI. */
+  private timeline: { cache: unknown; bars: TimelineBar[] } = { cache: null, bars: [] };
+  /** Sync anchors for the current MIDI and reference settings. */
+  private anchors: { timeline: TimelineBar[] | null; ref: unknown; list: SyncAnchor[] } = { timeline: null, ref: null, list: [] };
+  /** Bar starts tapped during this playback (Ctrl+T), saved when it stops. */
+  private taps: Tap[] = [];
+  /** The next tap finds its bar afresh (after a start, seek or loop), instead of counting on. */
+  private tapNearest = true;
   /** When a note preview was started (performance.now(); 0 = none). */
   private previewAt = 0;
   /** Note just entered, played once the re-rendered score has reached the synthesizer. */
@@ -42,6 +51,8 @@ export class Player {
       if (playing && getState().status === 'Preparing playback…') setState({ status: 'Playing' });
       if (playing) this.startReference();
       else {
+        this.saveTaps();
+        this.tapNearest = true;
         this.stopReference();
         // Echoes and reverb of the old position must not sound when playback starts again.
         resetEffects();
@@ -50,7 +61,10 @@ export class Player {
     api.playerPositionChanged.on((e) => {
       this.clock = { tick: e.currentTick, at: performance.now(), tempo: e.modifiedTempo || e.originalTempo || 120 };
       setPlay({ time: e.currentTime / 1000, endTime: e.endTime / 1000 });
-      if (e.isSeek) resetEffects();
+      if (e.isSeek) {
+        resetEffects();
+        this.tapNearest = true;
+      }
       this.syncReference(e.isSeek);
     });
     // Also fired each time a loop starts over; the recording then follows the jump back.
@@ -146,7 +160,7 @@ export class Player {
     this.api.playbackSpeed = play.speed;
     sendPlaybackSpeed(play.speed);
     this.api.isLooping = play.loop;
-    if (this.audio) this.audio.playbackRate = play.speed;
+    if (this.audio) this.audio.playbackRate = this.referenceRate();
     this.applyMix();
   }
 
@@ -288,7 +302,7 @@ export class Player {
     }
     const a = new Audio(url);
     a.preservesPitch = true;
-    a.playbackRate = getState().play.speed;
+    a.playbackRate = this.referenceRate();
     this.audio = a;
     this.referenceEnabled = true;
     this.applyMix();
@@ -318,10 +332,84 @@ export class Player {
     return (this.api.timePosition * this.api.playbackSpeed) / 1000;
   }
 
+  /** Bars in play order (repeats included) with their start in song seconds. */
+  private barTimeline(): TimelineBar[] {
+    const cache = this.api.tickCache;
+    if (this.timeline.cache !== cache) {
+      const lookups = (cache?.masterBars ?? []).map((m) => ({ bar: m.masterBar.index, startTick: m.start, endTick: m.end, tempo: m.tempo }));
+      this.timeline = { cache, bars: barTimeline(lookups) };
+    }
+    return this.timeline.bars;
+  }
+
+  private syncAnchors(): SyncAnchor[] {
+    const ref = getState().song.reference;
+    const timeline = this.barTimeline();
+    if (this.anchors.timeline !== timeline || this.anchors.ref !== ref)
+      this.anchors = { timeline, ref, list: ref ? syncAnchors(timeline, ref) : [{ t: 0, r: 0 }] };
+    return this.anchors.list;
+  }
+
   /** Where the recording should be (seconds) for the current song position. */
   private referenceTime(): number {
-    const offset = (getState().song.reference?.offsetMs ?? 0) / 1000;
-    return offset + this.songSeconds();
+    return recordingAt(this.syncAnchors(), this.songSeconds()).time;
+  }
+
+  /** The recording's playback rate here: the speed setting, stretched between sync points. */
+  private referenceRate(): number {
+    return getState().play.speed * recordingAt(this.syncAnchors(), this.songSeconds()).slope;
+  }
+
+  /**
+   * Ctrl+T while playing with the recording: a new bar starts in the recording now. The first
+   * tap is the bar the recording is nearest to; each further tap is the next bar played.
+   */
+  tapBar() {
+    const a = this.audio;
+    if (!a || !this.referenceEnabled || !this.referenceStarted || a.paused) {
+      setState({ status: 'Play the song with its recording, then press Ctrl+T at the start of each bar you hear.' });
+      return;
+    }
+    const timeline = this.barTimeline();
+    if (!timeline.length) return;
+    const r = a.currentTime;
+    let index: number;
+    if (this.taps.length && !this.tapNearest) index = this.taps[this.taps.length - 1].index + 1;
+    else {
+      // The bar whose start, as the recording is lined up now, is nearest to the tap.
+      const anchors = this.syncAnchors();
+      const now = this.songSeconds();
+      let best = 0;
+      let bestDist = Infinity;
+      timeline.forEach((b, i) => {
+        if (Math.abs(b.start - now) > 10) return;
+        const d = Math.abs(recordingAt(anchors, b.start).time - r);
+        if (d < bestDist) {
+          bestDist = d;
+          best = i;
+        }
+      });
+      index = best;
+    }
+    if (index >= timeline.length) return;
+    this.tapNearest = false;
+    this.taps.push({ index, r });
+    setState({ status: `Bar ${timeline[index].bar + 1} starts at ${r.toFixed(2)} s in the recording (${this.taps.length} tapped; saved when playback stops)` });
+  }
+
+  private saveTaps() {
+    const taps = this.taps;
+    this.taps = [];
+    const ref = getState().song.reference;
+    if (!taps.length || !ref) return;
+    const next = applyTaps(this.barTimeline(), ref, taps);
+    edit('Sync recording to tapped bars', (song) => {
+      if (!song.reference) return;
+      song.reference.offsetMs = next.offsetMs;
+      if (next.syncPoints.length) song.reference.syncPoints = next.syncPoints;
+      else delete song.reference.syncPoints;
+    });
+    setState({ status: `Recording synced at ${taps.length} bar${taps.length > 1 ? 's' : ''}` });
   }
 
   private startReference() {
@@ -343,7 +431,6 @@ export class Player {
   private syncReference(seek: boolean) {
     const a = this.audio;
     if (!a || !this.referenceEnabled) return;
-    const speed = getState().play.speed;
     const want = this.referenceTime();
     if (this.api.playerState !== alphaTab.synth.PlayerState.Playing) {
       if (seek) a.currentTime = Math.max(0, want);
@@ -360,21 +447,21 @@ export class Player {
       if (this.songSeconds() === this.playStart || want < 0) return;
       this.referenceStarted = true;
       a.currentTime = want;
-      a.playbackRate = speed;
+      a.playbackRate = this.referenceRate();
       void a.play().catch(() => undefined);
       return;
     }
     const drift = a.currentTime - want;
     if (seek || Math.abs(drift) > MAX_DRIFT_S) {
       a.currentTime = Math.max(0, want);
-      a.playbackRate = speed;
+      a.playbackRate = this.referenceRate();
       if (a.paused) void a.play().catch(() => undefined);
       return;
     }
     // Small drift: play the recording slightly faster or slower until it catches up, which
     // is inaudible, instead of jumping.
     const nudge = Math.max(-0.03, Math.min(0.03, drift * 0.5));
-    const rate = speed * (1 - nudge);
+    const rate = this.referenceRate() * (1 - nudge);
     if (Math.abs(a.playbackRate - rate) > 0.002) a.playbackRate = rate;
   }
 }

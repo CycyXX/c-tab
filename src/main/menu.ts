@@ -148,6 +148,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         item('Hear Notes While Editing', 'play.preview', 'Ctrl+Shift+H'),
         sep,
         item('Reference Audio…', 'play.reference'),
+        item('Sync Recording: Bar Starts Now', 'play.tapBar', 'Ctrl+T'),
       ],
     },
     {

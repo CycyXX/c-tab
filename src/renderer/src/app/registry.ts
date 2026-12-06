@@ -201,6 +201,11 @@ export const COMMANDS: Record<string, CommandDef> = {
     run: () => setPlay({ speed: Math.min(2, Math.round((getState().play.speed + 0.1) * 100) / 100) }),
   },
   'play.reference': { label: 'Reference audio…', group: 'Playback', run: open({ type: 'reference' }) },
+  'play.tapBar': {
+    label: 'Sync recording: a bar starts now (tap while playing)',
+    group: 'Playback',
+    run: () => runtime.player?.tapBar(),
+  },
   'play.trainer': { label: 'Speed trainer…', group: 'Playback', run: open({ type: 'trainer' }) },
   'play.focus': {
     label: 'Focus on the current track (others quieter)',

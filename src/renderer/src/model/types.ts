@@ -170,6 +170,16 @@ export interface ReferenceAudio {
   offsetMs: number;
   /** 0..1 */
   volume: number;
+  /**
+   * Where later bars start in the recording, so a recording whose tempo drifts stays in
+   * step with the tab. Sorted by bar; bar is 0-based and > 0 (bar 1 is offsetMs).
+   */
+  syncPoints?: SyncPoint[];
+}
+
+export interface SyncPoint {
+  bar: number;
+  ms: number;
 }
 
 export interface Song {

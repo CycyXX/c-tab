@@ -533,6 +533,27 @@ export function ReferenceDialog() {
           <button onClick={() => setOffset(offset + 50)}>+50</button>
         </span>
       </Field>
+      <Field
+        label="Tempo changes"
+        hint="If the recording speeds up or slows down: play the song with the recording and press Ctrl+T each time you hear a new bar start (from any bar on). The taps are saved when playback stops; tap again over a part to correct it."
+      >
+        <span className="inline">
+          {ref?.syncPoints?.length
+            ? `${ref.syncPoints.length} bar${ref.syncPoints.length > 1 ? 's' : ''} synced (bars ${ref.syncPoints[0].bar + 1}–${ref.syncPoints[ref.syncPoints.length - 1].bar + 1})`
+            : 'none: the recording follows the tab tempo'}
+          {!!ref?.syncPoints?.length && (
+            <button
+              onClick={() =>
+                edit('Clear recording sync', (song) => {
+                  if (song.reference) delete song.reference.syncPoints;
+                })
+              }
+            >
+              Clear
+            </button>
+          )}
+        </span>
+      </Field>
       <Field label="Balance">
         <span className="inline">
           Tab

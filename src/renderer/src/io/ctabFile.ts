@@ -72,7 +72,7 @@ export function parseSong(text: string): Song {
     masterBars,
     tracks,
   };
-  const reference = parseReference(s.reference);
+  const reference = parseReference(s.reference, masterBars.length);
   if (reference) song.reference = reference;
   return song;
 }
@@ -163,9 +163,21 @@ function parseBeat(b: Raw, track: Track): Beat {
   return beat;
 }
 
-function parseReference(v: unknown): ReferenceAudio | undefined {
+function parseReference(v: unknown, barCount: number): ReferenceAudio | undefined {
   if (!isObj(v) || typeof v.path !== 'string' || !v.path) return undefined;
-  return { path: v.path, offsetMs: num(v.offsetMs, -3_600_000, 3_600_000, 0), volume: num(v.volume, 0, 1, 1) };
+  const ref: ReferenceAudio = { path: v.path, offsetMs: num(v.offsetMs, -3_600_000, 3_600_000, 0), volume: num(v.volume, 0, 1, 1) };
+  // Sync points: bars after the first, in order, each later in the recording than the one before.
+  const points: { bar: number; ms: number }[] = [];
+  let last = ref.offsetMs;
+  for (const p of arr(v.syncPoints)) {
+    if (!isObj(p) || !Number.isInteger(p.bar) || typeof p.ms !== 'number' || !Number.isFinite(p.ms)) continue;
+    const bar = p.bar as number;
+    if (bar < 1 || bar >= barCount || (points.length && bar <= points[points.length - 1].bar) || p.ms <= last) continue;
+    points.push({ bar, ms: p.ms });
+    last = p.ms;
+  }
+  if (points.length) ref.syncPoints = points;
+  return ref;
 }
 
 export function suggestedFileName(song: Song, ext: string): string {
