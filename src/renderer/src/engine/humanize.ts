@@ -43,9 +43,10 @@ export const HUMANIZE = {
 };
 
 const QUARTER = 960;
-const NOTE_ON = 128;
-const NOTE_OFF = 144;
-const TEMPO = 81;
+// alphaTab's own values (its NoteOn is 0x80 and NoteOff 0x90, the reverse of the MIDI status bytes).
+const NOTE_ON: number = midi.MidiEventType.NoteOn;
+const NOTE_OFF: number = midi.MidiEventType.NoteOff;
+const TEMPO: number = midi.MidiEventType.TempoChange;
 
 /** Deterministic hash of a few integers to [0, 1). */
 function rand(a: number, b: number, c: number, salt: number): number {

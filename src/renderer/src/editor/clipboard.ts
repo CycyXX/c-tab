@@ -1,4 +1,4 @@
-import { beatTicks } from '../model/durations';
+import { TICK_EPS, beatTicks } from '../model/durations';
 import { placePitches } from '../model/pitch';
 import type { Bar, Beat, MasterBar, Song, Track, TrackKind } from '../model/types';
 import { deleteBeat, deleteSelection } from './commands';
@@ -169,15 +169,15 @@ function pasteBeats(c0: BeatsClip, insert: boolean) {
       let need = beats.reduce((s, b) => s + beatTicks(b), 0);
       let bar = c.bar;
       let idx = at;
-      while (need > 0 && bar < song.masterBars.length) {
+      while (need > TICK_EPS && bar < song.masterBars.length) {
         const vv = voiceOf(song as Song, c.track, bar, c.voice);
-        while (need > 0 && idx < vv.beats.length) {
+        while (need > TICK_EPS && idx < vv.beats.length) {
           need -= beatTicks(vv.beats[idx]);
           vv.beats.splice(idx, 1);
         }
         bar++;
         idx = 0;
-        if (need > 0 && bar < song.masterBars.length && voiceOf(song as Song, c.track, bar, c.voice).beats.length === 0)
+        if (need > TICK_EPS && bar < song.masterBars.length && voiceOf(song as Song, c.track, bar, c.voice).beats.length === 0)
           break;
       }
     }

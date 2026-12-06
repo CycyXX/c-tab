@@ -123,6 +123,7 @@ export function ScoreArea() {
 
     return () => {
       unsub();
+      player.destroy();
       view.destroy();
       runtime.view = null;
       runtime.player = null;

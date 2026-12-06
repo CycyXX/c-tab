@@ -1,0 +1,6 @@
+# Keep LF line endings in the repository and working copy on every platform.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.sf2 binary
+*.sf3 binary

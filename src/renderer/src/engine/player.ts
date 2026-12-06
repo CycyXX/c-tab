@@ -111,6 +111,14 @@ export class Player {
     return this.view.api;
   }
 
+  /** Stops the recording and releases it; call before the view is destroyed. */
+  destroy() {
+    this.pendingPlay = null;
+    this.pendingPreview = null;
+    this.setReference(null);
+    if (editorHooks.noteEntered) editorHooks.noteEntered = null;
+  }
+
   applyOptions() {
     const { play } = getState();
     this.api.metronomeVolume = play.metronome ? 1 : 0;

@@ -2,7 +2,8 @@
  * Editor commands: everything the keyboard, menus, toolbar and mouse can do to the song.
  */
 import type { Draft } from 'immer';
-import { barTicks, beatTicks, longer, shorter, voiceFill } from '../model/durations';
+import { longer, shorter, voiceFill } from '../model/durations';
+import { clampCapo, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
 import { emptyBar, newTrack, type NewTrackOptions } from '../model/factory';
 import { MAX_FRET, placePitches } from '../model/pitch';
 import type { Beat, Dynamic, DurationValue, MasterBar, Note, Song, SongMeta, StaffView, Track, Voice } from '../model/types';
@@ -40,13 +41,18 @@ function isDrums(song: Song, track: number) {
 }
 
 /** Runs fn on the selected beats (all selected tracks), or on the beat under the cursor. */
-function forTargetBeats(song: Draft<Song>, c: Cursor, r: Range | null, fn: (beat: Draft<Beat>, track: number) => void) {
+function forTargetBeats(
+  song: Draft<Song>,
+  c: Cursor,
+  r: Range | null,
+  fn: (beat: Draft<Beat>, track: number, bar: number) => void,
+) {
   if (r) {
-    for (let t = r.track0; t <= r.track1; t++) forEachBeatInRange(song as Song, r, t, (b) => fn(b as Draft<Beat>, t));
+    for (let t = r.track0; t <= r.track1; t++) forEachBeatInRange(song as Song, r, t, (b, bar) => fn(b as Draft<Beat>, t, bar));
     return;
   }
   const beat = cursorBeat(song as Song, c);
-  if (beat) fn(beat as Draft<Beat>, c.track);
+  if (beat) fn(beat as Draft<Beat>, c.track, c.bar);
 }
 
 /** Notes targeted by note effects: all notes in the selection, or the note under the cursor. */
@@ -229,12 +235,29 @@ export function setFret(fret: number, mergeKey?: string) {
         reflowVoice(song as Song, c.track, c.voice, c.bar);
       } else {
         putNote(v.beats[c.beat], { string: c.string, fret });
+        // Notes tied to this one (e.g. its continuation across the barline) sound the same fret.
+        if (!isDrums(song as Song, c.track)) setTiedFrets(song as Song, c, c.string, fret);
       }
       return c;
     },
     { mergeKey: mergeKey ?? `fret:${Math.random()}` },
   );
   editorHooks.noteEntered?.(s().cursor);
+}
+
+/** Sets the fret of the notes tied after the note at `c` on `string`, up to the first untied one. */
+function setTiedFrets(song: Song, c: Cursor, string: number, fret: number) {
+  for (let bar = c.bar, beat = c.beat + 1; bar < song.masterBars.length; bar++, beat = 0) {
+    const beats = song.tracks[c.track].bars[bar].voices[c.voice]?.beats ?? [];
+    for (; beat < beats.length; beat++) {
+      // A rest ends the tie; a beat with notes on other strings only is passed over.
+      if (beats[beat].notes.length === 0) return;
+      const n = noteOnString(beats[beat], string);
+      if (!n) continue;
+      if (!n.tie) return;
+      n.fret = fret;
+    }
+  }
 }
 
 /** Removes the note under the cursor, or the selected beats' notes. */
@@ -332,14 +355,17 @@ function applyToBeats(label: string, fn: (b: Draft<Beat>) => void) {
   edit(
     label,
     (song, c) => {
-      const touched = new Set<string>();
-      forTargetBeats(song, c, r, (b, t) => {
+      const touched = new Map<number, Set<number>>();
+      forTargetBeats(song, c, r, (b, t, bar) => {
         fn(b);
-        touched.add(String(t));
+        let bars = touched.get(t);
+        if (!bars) touched.set(t, (bars = new Set()));
+        bars.add(bar);
       });
-      // Push overflow into the next bars.
-      const startBar = r ? r.start.bar : c.bar;
-      for (const t of touched) reflowVoice(song as Song, Number(t), c.voice, startBar);
+      // Push overflow into the next bars. Every changed bar is checked: a reflow stops at the
+      // first bar that needs no change, which may come before a later edited bar.
+      for (const [t, bars] of touched)
+        for (const bar of [...bars].sort((a, b) => a - b)) reflowVoice(song as Song, t, r ? r.voice : c.voice, bar);
       return c;
     },
     { keepSelection: true },
@@ -628,7 +654,11 @@ export function clearBars() {
  * for repeatEnd) remove the property. Time and key signature changes carry forward until
  * the next bar that already had a different signature.
  */
-function patchMasterBars(song: Draft<Song>, before: Song, patch: Partial<MasterBar>, from: number, to: number) {
+function patchMasterBars(song: Draft<Song>, before: Song, patchIn: Partial<MasterBar>, from: number, to: number) {
+  const patch = { ...patchIn };
+  if (patch.num !== undefined) patch.num = clampTimeNum(patch.num, before.masterBars[from].num);
+  if (patch.den !== undefined) patch.den = clampTimeDen(patch.den, before.masterBars[from].den);
+  if (patch.tempo) patch.tempo = clampTempo(patch.tempo, before.tempo);
   for (let b = from; b <= to; b++) {
     const mb = song.masterBars[b];
     for (const [k, v] of Object.entries(patch) as [keyof MasterBar, unknown][]) {
@@ -686,7 +716,7 @@ export function setBarProperties(p: BarProperties) {
       patchMasterBars(song, st.song, p.all, p.from, p.to);
       patchMasterBars(song, st.song, p.first, p.from, p.from);
       patchMasterBars(song, st.song, p.last, p.to, p.to);
-      if (p.songTempo && p.songTempo > 0) song.tempo = p.songTempo;
+      if (p.songTempo) song.tempo = clampTempo(p.songTempo, song.tempo);
     },
     { keepSelection: true },
   );
@@ -780,7 +810,9 @@ export function updateTrack(index: number, patch: TrackPatch, label = 'Track set
   edit(
     label,
     (song) => {
-      Object.assign(song.tracks[index], patch);
+      const p = { ...patch };
+      if (p.capo !== undefined) p.capo = clampCapo(p.capo, song.tracks[index].capo);
+      Object.assign(song.tracks[index], p);
     },
     { mergeKey, mergeMs: 1500, keepSelection: true },
   );
@@ -795,7 +827,7 @@ export function retuneTrack(index: number, tuning: number[], tuningName: string 
   edit('Change tuning', (song, c) => {
     const track = song.tracks[index];
     const old = [...track.tuning];
-    track.tuning = [...tuning];
+    track.tuning = tuning.map((p, i) => clampPitch(p, old[i] ?? 40));
     if (tuningName) track.tuningName = tuningName;
     else delete track.tuningName;
     for (const bar of track.bars)
@@ -839,7 +871,7 @@ export function setStaffView(view: StaffView) {
 export function updateMeta(meta: Partial<SongMeta>, tempo?: number) {
   edit('Song properties', (song) => {
     Object.assign(song.meta, meta);
-    if (tempo && tempo > 0) song.tempo = tempo;
+    if (tempo) song.tempo = clampTempo(tempo, song.tempo);
   });
 }
 
@@ -848,8 +880,6 @@ export function barStatus(song: Song, c: Cursor): string {
   const mb = song.masterBars[c.bar];
   const v = song.tracks[c.track].bars[c.bar].voices[c.voice];
   if (!v) return '';
-  const have = v.beats.reduce((a, b) => a + beatTicks(b), 0);
-  const want = barTicks(mb);
-  if (have === want || v.beats.length === 0) return '';
-  return have < want ? 'Bar incomplete' : 'Bar too long';
+  const fill = voiceFill(v, mb);
+  return fill === 'under' ? 'Bar incomplete' : fill === 'over' ? 'Bar too long' : '';
 }

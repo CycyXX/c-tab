@@ -16,12 +16,19 @@ export const DURATION_NAMES: Record<DurationValue, string> = {
   64: '64th',
 };
 
+/**
+ * Two tick counts closer than this are the same length. Tuplet lengths are fractions (a 16th
+ * septuplet is 137.14 ticks), so sums of beats are compared with this tolerance.
+ */
+export const TICK_EPS = 0.5;
+
+/** A beat's length in ticks; exact, so fractional for tuplets such as 5:4 or 7:4. */
 export function beatTicks(beat: Pick<Beat, 'duration' | 'dots' | 'tuplet'>): number {
   let t = WHOLE_TICKS / beat.duration;
   if (beat.dots === 1) t *= 1.5;
   else if (beat.dots === 2) t *= 1.75;
-  if (beat.tuplet) t = (t * beat.tuplet[1]) / beat.tuplet[0];
-  return Math.round(t);
+  if (beat.tuplet && beat.tuplet[0] > 0 && beat.tuplet[1] > 0) t = (t * beat.tuplet[1]) / beat.tuplet[0];
+  return t;
 }
 
 export function barTicks(mb: Pick<MasterBar, 'num' | 'den'>): number {
@@ -40,7 +47,7 @@ export function voiceFill(voice: Voice, mb: MasterBar): BarFill {
   if (voice.beats.length === 0) return 'empty';
   const have = voiceTicks(voice);
   const want = barTicks(mb);
-  if (have === want) return 'full';
+  if (Math.abs(have - want) < TICK_EPS) return 'full';
   return have < want ? 'under' : 'over';
 }
 

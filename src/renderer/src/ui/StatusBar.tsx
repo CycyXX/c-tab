@@ -5,8 +5,13 @@ import { drumLaneName } from '../model/instruments';
 import { pitchName } from '../model/pitch';
 
 export function StatusBar() {
-  const s = useEditor((st) => st);
-  const { song, cursor, input } = s;
+  // Only what is shown: not the playback time, which changes many times a second.
+  const song = useEditor((st) => st.song);
+  const cursor = useEditor((st) => st.cursor);
+  const input = useEditor((st) => st.input);
+  const hasSelection = useEditor((st) => st.anchor !== null);
+  const status = useEditor((st) => st.status);
+  const renderMs = useEditor((st) => st.renderMs);
   const track = song.tracks[cursor.track];
   const mb = song.masterBars[cursor.bar];
   const beats = track.bars[cursor.bar].voices[cursor.voice]?.beats ?? [];
@@ -38,15 +43,20 @@ export function StatusBar() {
       <span>
         {DURATION_NAMES[dur]}
         {(beat?.dots ?? input.dots) ? ' dotted' : ''}
-        {(beat?.tuplet ?? input.tuplet) ? ' triplet' : ''}
+        {tupletName(beat ? beat.tuplet : input.tuplet)}
       </span>
       {cursor.voice > 0 && <span className="warn">Voice 2</span>}
       {fill && <span className={fill === 'Bar too long' ? 'error' : 'warn'}>{fill}</span>}
-      {s.anchor && <span className="sel">Selection</span>}
-      <span className="msg">{s.status}</span>
+      {hasSelection && <span className="sel">Selection</span>}
+      <span className="msg">{status}</span>
       <span className="perf" title="Time of the last score render">
-        {s.renderMs ? `${s.renderMs} ms` : ''}
+        {renderMs ? `${renderMs} ms` : ''}
       </span>
     </div>
   );
+}
+
+function tupletName(t: [number, number] | undefined): string {
+  if (!t) return '';
+  return t[0] === 3 && t[1] === 2 ? ' triplet' : ` ${t[0]}:${t[1]}`;
 }

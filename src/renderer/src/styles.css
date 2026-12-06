@@ -521,6 +521,21 @@ body:not(.playing) .at-cursors {
 
 /* ---------------------------------------------------------------- dialogs */
 
+/* Shown in place of a part of the window that failed (ErrorBoundary in App.tsx). */
+.error-box {
+  position: fixed;
+  top: 20vh;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  max-width: 480px;
+  padding: 16px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

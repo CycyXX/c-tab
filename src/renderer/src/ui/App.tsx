@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Component, useEffect, type ReactNode } from 'react';
 import * as cmd from '../editor/commands';
 import * as clip from '../editor/clipboard';
 import * as files from '../app/files';
@@ -31,9 +31,62 @@ import {
   loadReference,
 } from './dialogs/MiscDialogs';
 
+/** Menu commands that still run while a dialog is open (the dialog's values could go stale otherwise). */
+const MENU_DURING_DIALOG = new Set(['file.saveAndClose', 'file.openPath']);
+
+function onMenuCommand(c: string, arg?: unknown) {
+  const d = getState().dialog;
+  if (d && !MENU_DURING_DIALOG.has(c)) {
+    setState({ status: 'Close the dialog first' });
+    return;
+  }
+  // A file opened from Explorer replaces the song the dialog was about. The recovery prompt
+  // stays: recovering then asks before replacing the opened file.
+  if (d && c === 'file.openPath' && d.type !== 'recover') setState({ dialog: null });
+  runCommand(c, arg);
+}
+
+/** Shows an error in a part of the window instead of leaving the whole window blank. */
+class ErrorBoundary extends Component<{ children: ReactNode; onReset?: () => void; label: string }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error) {
+    console.error(`[C-Tab] ${this.props.label} failed`, error);
+  }
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    return (
+      <div className="error-box" role="alert">
+        <p>
+          {this.props.label} ran into a problem: {error.message}
+        </p>
+        <button
+          onClick={() => {
+            this.setState({ error: null });
+            this.props.onReset?.();
+          }}
+        >
+          OK
+        </button>
+      </div>
+    );
+  }
+}
+
 function Dialogs() {
   const d = useEditor((s) => s.dialog);
   if (!d) return null;
+  return (
+    <ErrorBoundary label="The dialog" onReset={() => setState({ dialog: null })}>
+      <DialogFor d={d} />
+    </ErrorBoundary>
+  );
+}
+
+function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']> }) {
   switch (d.type) {
     case 'new':
       return <NewSongDialog />;
@@ -69,7 +122,7 @@ export function App() {
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown, true);
-    const offMenu = window.ctab.onMenu((c, arg) => runCommand(c, arg));
+    const offMenu = window.ctab.onMenu(onMenuCommand);
 
     // Keep the window title and the "unsaved changes" flag in sync.
     let lastTitle = '';
@@ -105,7 +158,7 @@ export function App() {
       }
     });
 
-    startAutosave();
+    const stopAutosave = startAutosave();
     void checkRecovery();
 
     // Drag & drop of .ctab / Guitar Pro files.
@@ -127,6 +180,7 @@ export function App() {
       window.removeEventListener('drop', onDrop);
       window.removeEventListener('dragover', onDragOver);
       offMenu();
+      stopAutosave();
       unsub();
       unsubRef();
       unsubPlay();
@@ -134,19 +188,21 @@ export function App() {
   }, []);
 
   return (
-    <div className="app">
-      <Toolbar />
-      <Palette />
-      <div className="main">
-        <Sidebar />
-        <div className="center">
-          <ScoreArea />
-          {fretboard && <Fretboard />}
+    <ErrorBoundary label="C-Tab">
+      <div className="app">
+        <Toolbar />
+        <Palette />
+        <div className="main">
+          <Sidebar />
+          <div className="center">
+            <ScoreArea />
+            {fretboard && <Fretboard />}
+          </div>
         </div>
+        <StatusBar />
+        <Dialogs />
       </div>
-      <StatusBar />
-      <Dialogs />
-    </div>
+    </ErrorBoundary>
   );
 }
 

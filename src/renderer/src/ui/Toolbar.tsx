@@ -23,6 +23,9 @@ function Btn({ label, title, command, arg, active, className, disabled }: BtnPro
     <button
       className={`tb ${active ? 'active' : ''} ${className ?? ''}`}
       title={tip(title, command, arg)}
+      // The labels are symbols (♩, ⌒, ∿…): screen readers get the name instead.
+      aria-label={title}
+      aria-pressed={active === undefined ? undefined : active}
       disabled={disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => runCommand(command, arg)}

@@ -125,15 +125,16 @@ export function windowTitle(): string {
   return `${isDirty(st) ? '• ' : ''}${name} — C-Tab`;
 }
 
-/** Periodic crash-recovery copy of the open song. */
-export function startAutosave() {
+/** Periodic crash-recovery copy of the open song. Returns a function that stops it. */
+export function startAutosave(): () => void {
   let lastSaved: Song | null = null;
-  window.setInterval(() => {
+  const timer = window.setInterval(() => {
     const st = getState();
     if (!isDirty(st) || st.song === lastSaved) return;
     lastSaved = st.song;
     void bridge().writeAutosave(JSON.stringify({ filePath: st.filePath, song: st.song }));
   }, 30_000);
+  return () => window.clearInterval(timer);
 }
 
 export async function checkRecovery() {

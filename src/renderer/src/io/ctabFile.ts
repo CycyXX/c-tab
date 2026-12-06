@@ -1,11 +1,33 @@
-import { emptyBar, emptyMeta, newMasterBar } from '../model/factory';
-import type { Song } from '../model/types';
+import { emptyBar, emptyMeta, newId, newMasterBar, newTrack } from '../model/factory';
+import { DURATIONS } from '../model/durations';
+import { clampCapo, clampInt, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
+import { MAX_FRET } from '../model/pitch';
+import type { Bar, Beat, MasterBar, Note, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
+
+/** The .ctab format version this build writes. */
+export const CURRENT_VERSION = 1;
 
 export function serializeSong(song: Song): string {
   return JSON.stringify(song, null, 1);
 }
 
 export class SongFormatError extends Error {}
+
+type Raw = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback);
+const num = (v: unknown, lo: number, hi: number, fallback: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+
+/** Upgrades the raw JSON of an older format version to the current one. */
+function migrate(raw: Raw, version: number): Raw {
+  // Version 1 is the first format; later versions add their steps here, oldest first:
+  // if (version < 2) raw = toVersion2(raw);
+  void version;
+  return raw;
+}
 
 /**
  * Parses a .ctab file and repairs anything that would break the editor's invariants
@@ -18,49 +40,136 @@ export function parseSong(text: string): Song {
   } catch {
     throw new SongFormatError('The file is not valid JSON.');
   }
-  const s = raw as Partial<Song>;
-  if (!s || typeof s !== 'object' || s.format !== 'ctab') throw new SongFormatError('This is not a C-Tab song file.');
-  if (typeof s.version !== 'number' || s.version > 1) throw new SongFormatError('This file was made by a newer version of C-Tab.');
+  if (!isObj(raw) || raw.format !== 'ctab') throw new SongFormatError('This is not a C-Tab song file.');
+  const version = raw.version === undefined ? 1 : raw.version;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1)
+    throw new SongFormatError('The file has an unknown format version.');
+  if (version > CURRENT_VERSION) throw new SongFormatError('This file was made by a newer version of C-Tab.');
+  const s = migrate(raw, version);
+
+  const meta = emptyMeta();
+  if (isObj(s.meta)) for (const k of Object.keys(meta) as (keyof typeof meta)[]) meta[k] = str(s.meta[k], meta[k]);
+
+  const masterBars = arr(s.masterBars).map(parseMasterBar);
+  if (!masterBars.length) masterBars.push(newMasterBar());
+
+  const tracks = arr(s.tracks)
+    .filter(isObj)
+    .map((t, i) => parseTrack(t, i, masterBars.length));
+  if (!tracks.length) throw new SongFormatError('The song has no tracks.');
+  // Track ids must be unique (undo patches and the UI tell tracks apart by them).
+  const ids = new Set<string>();
+  for (const t of tracks) {
+    if (ids.has(t.id)) t.id = newId();
+    ids.add(t.id);
+  }
+
   const song: Song = {
     format: 'ctab',
     version: 1,
-    meta: { ...emptyMeta(), ...(s.meta ?? {}) },
-    tempo: typeof s.tempo === 'number' && s.tempo > 0 ? s.tempo : 120,
-    masterBars: Array.isArray(s.masterBars) && s.masterBars.length ? s.masterBars : [newMasterBar()],
-    tracks: Array.isArray(s.tracks) ? s.tracks : [],
-    reference: s.reference,
+    meta,
+    tempo: clampTempo(s.tempo),
+    masterBars,
+    tracks,
   };
-  if (!song.tracks.length) throw new SongFormatError('The song has no tracks.');
-  for (const mb of song.masterBars) {
-    if (!(mb.num > 0)) mb.num = 4;
-    if (![1, 2, 4, 8, 16, 32].includes(mb.den)) mb.den = 4;
-    if (typeof mb.key !== 'number') mb.key = 0;
-  }
-  for (const t of song.tracks) {
-    if (!Array.isArray(t.bars)) t.bars = [];
-    while (t.bars.length < song.masterBars.length) t.bars.push(emptyBar());
-    t.bars.length = song.masterBars.length;
-    for (const b of t.bars) {
-      if (!Array.isArray(b.voices) || b.voices.length === 0) b.voices = [{ beats: [] }];
-      for (const v of b.voices) {
-        if (!Array.isArray(v.beats)) v.beats = [];
-        for (const beat of v.beats) {
-          if (!Array.isArray(beat.notes)) beat.notes = [];
-          beat.notes = beat.notes.filter((n) => n.string >= 0 && n.string < t.tuning.length);
-        }
-      }
-    }
-    t.volume ??= 0.8;
-    t.pan ??= 0;
-    t.capo ??= 0;
-    t.view ??= t.kind === 'drums' ? 'score' : 'both';
-    t.mute ??= false;
-    t.solo ??= false;
-  }
+  const reference = parseReference(s.reference);
+  if (reference) song.reference = reference;
   return song;
+}
+
+function parseMasterBar(v: unknown): MasterBar {
+  const m = isObj(v) ? v : {};
+  const mb: MasterBar = { num: clampTimeNum(m.num), den: clampTimeDen(m.den), key: clampInt(m.key, [-7, 7], 0) };
+  if (m.minor === true) mb.minor = true;
+  if (typeof m.tempo === 'number' && m.tempo > 0) mb.tempo = clampTempo(m.tempo);
+  if (m.repeatStart === true) mb.repeatStart = true;
+  const repeat = clampInt(m.repeatEnd, [0, 99], 0);
+  if (repeat >= 2) mb.repeatEnd = repeat;
+  const endings = arr(m.endings).filter((e): e is number => Number.isInteger(e) && (e as number) >= 1 && (e as number) <= 8);
+  if (endings.length) mb.endings = [...new Set(endings)].sort((a, b) => a - b);
+  if (typeof m.section === 'string' && m.section) mb.section = m.section;
+  if (m.tripletFeel === '8th' || m.tripletFeel === '16th') mb.tripletFeel = m.tripletFeel;
+  if (m.doubleBar === true) mb.doubleBar = true;
+  if (m.lineBreak === true) mb.lineBreak = true;
+  return mb;
+}
+
+const KINDS: TrackKind[] = ['guitar', 'bass', 'drums'];
+
+function parseTrack(t: Raw, index: number, barCount: number): Track {
+  const kind: TrackKind = KINDS.includes(t.kind as TrackKind) ? (t.kind as TrackKind) : 'guitar';
+  // Defaults for anything missing come from a new track of the same kind.
+  const base = newTrack({ kind }, 0, index);
+  const tuningIn = arr(t.tuning).filter((p): p is number => typeof p === 'number' && Number.isFinite(p));
+  const tuning = tuningIn.length ? tuningIn.map((p) => clampPitch(p)) : base.tuning;
+  const track: Track = {
+    ...t,
+    id: str(t.id) || base.id,
+    name: str(t.name, base.name),
+    kind,
+    tuning,
+    capo: kind === 'drums' ? 0 : clampCapo(t.capo),
+    program: clampInt(t.program, [0, 127], base.program),
+    volume: num(t.volume, 0, 1, base.volume),
+    pan: num(t.pan, -1, 1, base.pan),
+    mute: t.mute === true,
+    solo: t.solo === true,
+    color: /^#[0-9a-f]{6}$/i.test(str(t.color)) ? str(t.color) : base.color,
+    view: t.view === 'both' || t.view === 'tab' || t.view === 'score' ? t.view : base.view,
+    bars: [],
+  } as Track;
+  if (typeof t.tuningName !== 'string') delete track.tuningName;
+  for (const k of ['reverb', 'delay', 'double'] as const) {
+    if (t[k] === undefined) continue;
+    track[k] = num(t[k], 0, 1, 0);
+  }
+  if (t.eq !== undefined) {
+    const eq = isObj(t.eq) ? t.eq : {};
+    track.eq = { low: num(eq.low, -12, 12, 0), mid: num(eq.mid, -12, 12, 0), high: num(eq.high, -12, 12, 0) };
+  }
+  if (t.ringOut !== undefined) track.ringOut = t.ringOut === true;
+  const bars = arr(t.bars);
+  for (let i = 0; i < barCount; i++) track.bars.push(parseBar(bars[i], track));
+  return track;
+}
+
+function parseBar(v: unknown, track: Track): Bar {
+  const voices = isObj(v) ? arr(v.voices).slice(0, 2) : [];
+  if (!voices.length) return emptyBar();
+  return { voices: voices.map((voice) => ({ beats: arr(isObj(voice) ? voice.beats : []).filter(isObj).map((b) => parseBeat(b, track)) })) };
+}
+
+function parseBeat(b: Raw, track: Track): Beat {
+  const beat = { ...b } as unknown as Beat;
+  beat.duration = DURATIONS.includes(b.duration as Beat['duration']) ? (b.duration as Beat['duration']) : 4;
+  if (b.dots === 1 || b.dots === 2) beat.dots = b.dots;
+  else delete beat.dots;
+  const tp = b.tuplet;
+  if (Array.isArray(tp) && tp.length === 2 && tp.every((x) => Number.isInteger(x) && x >= 1 && x <= 32) && tp[0] !== tp[1])
+    beat.tuplet = [tp[0], tp[1]];
+  else delete beat.tuplet;
+  // One note per string, inside the track's strings and frets.
+  const notes = new Map<number, Note>();
+  for (const n of arr(b.notes)) {
+    if (!isObj(n) || !Number.isInteger(n.string)) continue;
+    const string = n.string as number;
+    if (string < 0 || string >= track.tuning.length || notes.has(string)) continue;
+    const fret = track.kind === 'drums' ? 0 : clampInt(n.fret, [0, MAX_FRET], 0);
+    notes.set(string, { ...(n as unknown as Note), string, fret });
+  }
+  beat.notes = [...notes.values()].sort((x, y) => x.string - y.string);
+  return beat;
+}
+
+function parseReference(v: unknown): ReferenceAudio | undefined {
+  if (!isObj(v) || typeof v.path !== 'string' || !v.path) return undefined;
+  return { path: v.path, offsetMs: num(v.offsetMs, -3_600_000, 3_600_000, 0), volume: num(v.volume, 0, 1, 1) };
 }
 
 export function suggestedFileName(song: Song, ext: string): string {
   const base = [song.meta.artist, song.meta.title].filter(Boolean).join(' - ') || 'Untitled';
-  return `${base.replace(/[\\/:*?"<>|]/g, '_')}.${ext}`;
+  let name = base.replace(/[\\/:*?"<>|]/g, '_').replace(/[. ]+$/, '');
+  // Windows reserves these names (with any extension).
+  if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) name = `_${name}`;
+  return `${name || 'Untitled'}.${ext}`;
 }

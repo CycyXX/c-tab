@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { clampTempo, clampTimeDen, clampTimeNum } from '../../model/limits';
 import * as cmd from '../../editor/commands';
 import { edit, getState, setState, useEditor } from '../../editor/store';
 import { BINDINGS } from '../../app/keymap';
@@ -57,10 +58,10 @@ export function NewSongDialog() {
         edit('Song setup', (song) => {
           song.meta.title = title.trim() || 'Untitled';
           song.meta.artist = artist.trim();
-          song.tempo = tempo;
+          song.tempo = clampTempo(tempo);
           for (const mb of song.masterBars) {
-            mb.num = num;
-            mb.den = den;
+            mb.num = clampTimeNum(num);
+            mb.den = clampTimeDen(den);
           }
         });
         // Creating a song is not an undoable edit.
@@ -472,9 +473,16 @@ export function ReferenceDialog() {
 export async function loadReference(path: string, data?: Uint8Array) {
   let bytes = data;
   if (!bytes) {
-    const f = await window.ctab.readFile(path);
+    let f = await window.ctab.readFile(path);
+    // The song and its recording were moved or copied together: look next to the song.
+    const songPath = getState().filePath;
+    if (!f && songPath) {
+      const name = path.split(/[\\/]/).pop() ?? '';
+      const sibling = songPath.replace(/[^\\/]*$/, '') + name;
+      if (name && sibling !== path) f = await window.ctab.readFile(sibling);
+    }
     if (!f) {
-      setState({ status: `Reference recording not found: ${path}` });
+      setState({ status: `Reference recording not found or not allowed: ${path}` });
       return;
     }
     bytes = f.data;

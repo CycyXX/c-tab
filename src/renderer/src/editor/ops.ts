@@ -2,7 +2,7 @@
  * Low-level song operations. They mutate the song passed in (an immer draft inside
  * edit()) and keep the invariant: every track has one bar per master bar.
  */
-import { barTicks, beatTicks, ticksToDurations } from '../model/durations';
+import { TICK_EPS, barTicks, beatTicks, ticksToDurations } from '../model/durations';
 import { emptyBar, newMasterBar } from '../model/factory';
 import type { Bar, Beat, MasterBar, Note, Song, Voice } from '../model/types';
 
@@ -128,19 +128,19 @@ export function reflowVoice(song: Song, track: number, voiceIdx: number, fromBar
     let i = 0;
     for (; i < queue.length; i++) {
       const t = beatTicks(queue[i]);
-      if (used + t <= cap) {
+      if (used + t <= cap + TICK_EPS) {
         kept.push(queue[i]);
         used += t;
         continue;
       }
       const room = cap - used;
-      if (room > 0) {
+      if (room > TICK_EPS) {
         const parts = splitBeat(queue[i], room);
         if (parts) {
           kept.push(...parts[0]);
           carry.push(...parts[1]);
           i++;
-        } else if (used === 0) {
+        } else if (used < TICK_EPS) {
           // A beat that cannot be split (a tuplet) and is longer than a whole bar would be
           // carried on forever. Keep it here; the bar is then marked as too long.
           kept.push(queue[i]);
@@ -164,8 +164,8 @@ export function fillWithRests(song: Song, track: number, bar: number, voice: num
   const v = voiceOf(song, track, bar, voice);
   const have = v.beats.reduce((s, b) => s + beatTicks(b), 0);
   const want = barTicks(song.masterBars[bar]);
-  if (have >= want) return;
-  for (const d of ticksToDurations(want - have)) v.beats.push({ duration: d.duration, dots: d.dots, notes: [] });
+  if (have >= want - TICK_EPS) return;
+  for (const d of ticksToDurations(Math.round(want - have))) v.beats.push({ duration: d.duration, dots: d.dots, notes: [] });
 }
 
 export function isBarEmpty(bar: Bar): boolean {

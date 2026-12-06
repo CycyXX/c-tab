@@ -7,7 +7,7 @@ import { eventToKeys, findBinding } from '../src/renderer/src/app/keymap';
 import { newSong } from '../src/renderer/src/model/factory';
 import { barTicks, voiceTicks, ticksToDurations } from '../src/renderer/src/model/durations';
 import { parsePitch, pitchName, placePitches } from '../src/renderer/src/model/pitch';
-import { parseSong, serializeSong } from '../src/renderer/src/io/ctabFile';
+import { parseSong, serializeSong, suggestedFileName } from '../src/renderer/src/io/ctabFile';
 import { exportMidi } from '../src/renderer/src/io/midiExport';
 import { toAlphaTab } from '../src/renderer/src/engine/toAlphaTab';
 import { fromAlphaTab, importScoreBytes } from '../src/renderer/src/engine/fromAlphaTab';
@@ -375,5 +375,111 @@ ${note('E', 4)}${note('G', 4)}${note('C', 1)}${note('A', 3)}</measure></part></s
     // E4 = 64, G4 = 67, C1 is below a guitar, A3 = 57.
     expect(pitches).toEqual([[64], [67], [], [57]]);
     expect(warnings.join()).toMatch(/1 note .* did not fit/);
+  });
+});
+
+describe('batch 3 regressions', () => {
+  it('repairs bad values in a hand-edited file instead of crashing', () => {
+    const s = JSON.parse(serializeSong(getState().song));
+    delete s.version;
+    delete s.tracks[0].tuning;
+    s.tempo = 0;
+    s.masterBars[0].num = 0;
+    s.masterBars[1] = null;
+    s.tracks[1].id = s.tracks[0].id;
+    s.tracks[0].bars[0].voices = [
+      { beats: [{ duration: 3, dots: 5, tuplet: [0, 2], notes: [{ string: 0, fret: 999 }, { string: 0, fret: 2 }, { string: 99, fret: 1 }, null] }] },
+      { beats: [] },
+      { beats: [] },
+    ];
+    s.tracks[1].eq = { low: 'loud', mid: 50, high: -50 };
+    const song = parseSong(JSON.stringify(s));
+    expect(song.tempo).toBe(120);
+    expect(song.masterBars[0].num).toBe(4);
+    expect(song.masterBars[1]).toEqual({ num: 4, den: 4, key: 0 });
+    expect(song.tracks[0].tuning).toEqual([64, 59, 55, 50, 45, 40]);
+    expect(song.tracks[1].id).not.toBe(song.tracks[0].id);
+    const bar = song.tracks[0].bars[0];
+    expect(bar.voices.length).toBe(2);
+    expect(bar.voices[0].beats[0]).toEqual({ duration: 4, notes: [{ string: 0, fret: 30 }] });
+    expect(song.tracks[1].eq).toEqual({ low: 0, mid: 12, high: -12 });
+  });
+
+  it('rejects files of a newer or unknown version with a clear message', () => {
+    const s = JSON.parse(serializeSong(getState().song));
+    expect(() => parseSong(JSON.stringify({ ...s, version: 2 }))).toThrow(/newer version/);
+    expect(() => parseSong(JSON.stringify({ ...s, version: 'x' }))).toThrow(/unknown format/);
+  });
+
+  it('fills a bar exactly with seven 16th septuplets', () => {
+    cmd.setDuration(16);
+    cmd.setTuplet([7, 4]);
+    for (let i = 0; i < 7; i++) {
+      cmd.setFret(i);
+      cmd.moveBeat(1);
+    }
+    cmd.setDuration(4);
+    cmd.setTuplet(undefined);
+    for (let i = 0; i < 3; i++) {
+      cmd.setFret(0);
+      cmd.moveBeat(1);
+    }
+    const st = getState();
+    const v = st.song.tracks[0].bars[0].voices[0];
+    expect(v.beats.length).toBe(10);
+    expect(cmd.barStatus(st.song, { ...st.cursor, bar: 0, voice: 0 })).toBe('');
+    expect(st.cursor.bar).toBe(1); // the bar is full, so the cursor moved on
+  });
+
+  it('reflows every bar whose durations changed, not only the first', () => {
+    setState({ input: { duration: 8, dots: 0 } });
+    for (let i = 0; i < 2; i++) {
+      cmd.setFret(1);
+      cmd.moveBeat(1);
+    }
+    cmd.setCursor({ bar: 1, beat: 0 });
+    for (let i = 0; i < 8; i++) {
+      cmd.setFret(2);
+      cmd.moveBeat(1);
+    }
+    cmd.setCursor({ bar: 0, beat: 0 });
+    setState({ anchor: { ...getState().cursor }, cursor: { ...getState().cursor, bar: 1, beat: 7 } });
+    cmd.setDuration(4);
+    const song = getState().song;
+    for (let b = 0; b < song.masterBars.length; b++)
+      expect(cmd.barStatus(song, { ...getState().cursor, bar: b, voice: 0 })).not.toBe('Bar too long');
+  });
+
+  it('gives the tied continuation of a note the new fret', () => {
+    cmd.setDuration(2);
+    cmd.setFret(0);
+    cmd.moveBeat(1);
+    cmd.toggleDot();
+    cmd.setFret(1); // dotted half: a quarter spills into bar 2, tied
+    expect(beats(0, 1)).toBe('4:0/1t');
+    cmd.setCursor({ bar: 0, beat: 1 });
+    cmd.setFret(12);
+    expect(beats(0, 1)).toBe('4:0/12t');
+  });
+
+  it('clamps tempo, time signature, capo and tuning given to the commands', () => {
+    cmd.updateMeta({}, 100000);
+    expect(getState().song.tempo).toBe(500);
+    cmd.updateMasterBars('ts', { num: 0 }, 0, 0); // a cleared field keeps the bar's value
+    expect(getState().song.masterBars[0].num).toBe(4);
+    cmd.updateMasterBars('ts', { num: 99 }, 0, 0);
+    expect(getState().song.masterBars[0].num).toBe(32);
+    cmd.updateTrack(0, { capo: 99 });
+    expect(getState().song.tracks[0].capo).toBe(24);
+    cmd.retuneTrack(0, [140, 59, 55, 50, 45, 40, -5], undefined, false);
+    expect(getState().song.tracks[0].tuning).toEqual([127, 59, 55, 50, 45, 40, 0]);
+  });
+
+  it('suggests file names Windows accepts', () => {
+    const song = structuredClone(getState().song);
+    song.meta.title = 'CON';
+    expect(suggestedFileName(song, 'ctab')).toBe('_CON.ctab');
+    song.meta.title = 'Song. ';
+    expect(suggestedFileName(song, 'ctab')).toBe('Song.ctab');
   });
 });

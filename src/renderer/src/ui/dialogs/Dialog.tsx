@@ -14,14 +14,31 @@ interface DialogProps {
   footer?: ReactNode;
 }
 
+const FOCUSABLE = 'input, select, textarea, button, [tabindex]:not([tabindex="-1"])';
+
 /** Modal dialog: Enter confirms, Escape cancels. onOk returning false keeps it open. */
 export function Dialog({ title, children, onOk, okLabel = 'OK', wide, footer }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // Focus goes back where it was (the score) when the dialog closes.
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const first = ref.current?.querySelector<HTMLElement>('[data-autofocus], input, select, button');
     first?.focus();
     if (first instanceof HTMLInputElement) first.select();
+    // Escape also works when a click left the focus outside the dialog's fields.
+    const onWindowKey = (e: KeyboardEvent) => {
+      const target = e.target instanceof Node ? e.target : null;
+      if (e.key === 'Escape' && !(target && ref.current?.contains(target))) {
+        e.preventDefault();
+        closeDialog();
+      }
+    };
+    window.addEventListener('keydown', onWindowKey);
+    return () => {
+      window.removeEventListener('keydown', onWindowKey);
+      if (previous?.isConnected) previous.focus();
+    };
   }, []);
 
   const ok = () => {
@@ -32,7 +49,16 @@ export function Dialog({ title, children, onOk, okLabel = 'OK', wide, footer }: 
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Tab') {
+      // Keep Tab inside the dialog (the window behind it is inactive).
+      const items = [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.hasAttribute('disabled'));
+      if (items.length) {
+        const i = items.indexOf(document.activeElement as HTMLElement);
+        const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1;
+        e.preventDefault();
+        items[next].focus();
+      }
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       closeDialog();
     } else if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !(e.target instanceof HTMLButtonElement)) {
@@ -44,7 +70,7 @@ export function Dialog({ title, children, onOk, okLabel = 'OK', wide, footer }: 
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeDialog()}>
-      <div className={`modal ${wide ? 'wide' : ''}`} ref={ref} onKeyDown={onKeyDown} role="dialog" aria-label={title}>
+      <div className={`modal ${wide ? 'wide' : ''}`} ref={ref} onKeyDown={onKeyDown} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-title">{title}</div>
         <div className="modal-body">{children}</div>
         <div className="modal-footer">
