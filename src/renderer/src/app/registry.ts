@@ -132,6 +132,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'beat.strumUp': { label: 'Strum up', group: 'Effects', run: () => cmd.toggleStrum('up') },
   'beat.pickDown': { label: 'Downstroke', group: 'Effects', run: () => cmd.togglePick('down') },
   'beat.pickUp': { label: 'Upstroke', group: 'Effects', run: () => cmd.togglePick('up') },
+  'beat.fermata': { label: 'Fermata', group: 'Effects', run: cmd.toggleFermata },
   'beat.tremolo': { label: 'Tremolo picking', group: 'Effects', run: () => cmd.toggleTremolo(16) },
 
   // Bars

@@ -3,7 +3,8 @@ import { emptyMeta, newId } from '../model/factory';
 import { DRUM_LANES, TRACK_COLORS } from '../model/instruments';
 import { findPresetName } from '../model/tunings';
 import { placePitches } from '../model/pitch';
-import type { Bar, Beat, Bend, BendKind, Dynamic, DurationValue, MasterBar, Note, Song, Track, TrackKind } from '../model/types';
+import type { Bar, Beat, Bend, BendKind, Direction, Dynamic, DurationValue, MasterBar, Note, Song, Track, TrackKind } from '../model/types';
+import { DIRECTION_TO_AT } from './toAlphaTab';
 
 /**
  * Imports Guitar Pro (3-7), MusicXML and other formats alphaTab can read. What could not be
@@ -93,6 +94,11 @@ export function fromAlphaTab(score: model.Score, warnings: string[] = []): Song 
     if (m.tripletFeel === model.TripletFeel.Triplet8th) mb.tripletFeel = '8th';
     else if (m.tripletFeel === model.TripletFeel.Triplet16th) mb.tripletFeel = '16th';
     if (m.isDoubleBar) mb.doubleBar = true;
+    if (i === 0 && m.isAnacrusis) mb.pickup = true;
+    if (m.directions?.size) {
+      const dirs = (Object.keys(DIRECTION_TO_AT) as Direction[]).filter((d) => m.directions!.has(DIRECTION_TO_AT[d]));
+      if (dirs.length) mb.directions = dirs;
+    }
     return mb;
   });
 
@@ -183,6 +189,7 @@ function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean, not
   if (b.tupletNumerator > 1 && b.tupletDenominator > 0 && b.tupletNumerator !== b.tupletDenominator)
     beat.tuplet = [b.tupletNumerator, b.tupletDenominator];
   if (b.text) beat.text = b.text;
+  if (b.fermata) beat.fermata = b.fermata.type === model.FermataType.Short ? 'short' : b.fermata.type === model.FermataType.Long ? 'long' : 'medium';
   const chordName = b.chord?.name;
   if (chordName) beat.chord = chordName;
   if (b.brushType === model.BrushType.BrushUp || b.brushType === model.BrushType.ArpeggioUp) beat.strum = 'up';

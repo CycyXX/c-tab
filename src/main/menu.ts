@@ -131,6 +131,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         item('Dynamics…', 'beat.dynamics', 'D'),
         item('Strum Down', 'beat.strumDown', 'Ctrl+Shift+D'),
         item('Strum Up', 'beat.strumUp', 'Ctrl+Shift+U'),
+        item('Fermata', 'beat.fermata', 'Shift+F'),
       ],
     },
     {

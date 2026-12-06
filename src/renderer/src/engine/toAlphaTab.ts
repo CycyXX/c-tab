@@ -1,5 +1,5 @@
 import { model, type Settings } from '@coderline/alphatab';
-import type { Beat, Dynamic, Note, Song, Track } from '../model/types';
+import type { Beat, Direction, Dynamic, Note, Song, Track } from '../model/types';
 
 /** Identifies a beat in our model. beat === -1 marks the placeholder of an empty voice. */
 export interface BeatRef {
@@ -74,6 +74,29 @@ export function trackChannels(tracks: Pick<Track, 'kind'>[], midiFile = false): 
   });
 }
 
+/** C-Tab's directions as alphaTab's (targets are "Target…", jumps "Jump…"). */
+export const DIRECTION_TO_AT: Record<Direction, model.Direction> = {
+  segno: model.Direction.TargetSegno,
+  segnoSegno: model.Direction.TargetSegnoSegno,
+  coda: model.Direction.TargetCoda,
+  doubleCoda: model.Direction.TargetDoubleCoda,
+  fine: model.Direction.TargetFine,
+  daCapo: model.Direction.JumpDaCapo,
+  daCapoAlCoda: model.Direction.JumpDaCapoAlCoda,
+  daCapoAlDoubleCoda: model.Direction.JumpDaCapoAlDoubleCoda,
+  daCapoAlFine: model.Direction.JumpDaCapoAlFine,
+  dalSegno: model.Direction.JumpDalSegno,
+  dalSegnoAlCoda: model.Direction.JumpDalSegnoAlCoda,
+  dalSegnoAlDoubleCoda: model.Direction.JumpDalSegnoAlDoubleCoda,
+  dalSegnoAlFine: model.Direction.JumpDalSegnoAlFine,
+  dalSegnoSegno: model.Direction.JumpDalSegnoSegno,
+  dalSegnoSegnoAlCoda: model.Direction.JumpDalSegnoSegnoAlCoda,
+  dalSegnoSegnoAlDoubleCoda: model.Direction.JumpDalSegnoSegnoAlDoubleCoda,
+  dalSegnoSegnoAlFine: model.Direction.JumpDalSegnoSegnoAlFine,
+  toCoda: model.Direction.JumpDaCoda,
+  toDoubleCoda: model.Direction.JumpDaDoubleCoda,
+};
+
 export interface ConvertOptions {
   /** Converting for a Standard MIDI File (16 channels). */
   midiFile?: boolean;
@@ -100,6 +123,8 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
     m.isRepeatStart = !!mb.repeatStart;
     m.repeatCount = mb.repeatEnd && mb.repeatEnd > 1 ? mb.repeatEnd : 0;
     m.isDoubleBar = !!mb.doubleBar;
+    if (i === 0 && mb.pickup) m.isAnacrusis = true;
+    for (const d of mb.directions ?? []) m.addDirection(DIRECTION_TO_AT[d]);
     if (mb.endings?.length) m.alternateEndings = mb.endings.reduce((acc, n) => acc | (1 << (n - 1)), 0);
     if (mb.tripletFeel === '8th') m.tripletFeel = model.TripletFeel.Triplet8th;
     else if (mb.tripletFeel === '16th') m.tripletFeel = model.TripletFeel.Triplet16th;
@@ -243,6 +268,11 @@ function convertBeat(
   const ab = new model.Beat();
   ab.duration = beat.duration as unknown as model.Duration;
   ab.dots = beat.dots ?? 0;
+  if (beat.fermata) {
+    const f = new model.Fermata();
+    f.type = beat.fermata === 'short' ? model.FermataType.Short : beat.fermata === 'long' ? model.FermataType.Long : model.FermataType.Medium;
+    ab.fermata = f;
+  }
   if (beat.grace) {
     ab.graceType = beat.grace === 'on' ? model.GraceType.OnBeat : model.GraceType.BeforeBeat;
   } else if (beat.tuplet) {

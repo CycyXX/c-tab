@@ -573,6 +573,7 @@ export const togglePick = (dir: 'up' | 'down') => setBeatProp('Pick stroke', 'pi
 export const toggleBeatTechnique = (t: Beat['technique']) => setBeatProp('Technique', 'technique', t);
 export const toggleTremolo = (v: Beat['tremolo']) => setBeatProp('Tremolo picking', 'tremolo', v);
 export const toggleFadeIn = () => setBeatProp('Volume swell', 'fadeIn', true);
+export const toggleFermata = () => setBeatProp('Fermata', 'fermata', 'medium');
 
 // ---------------------------------------------------------------------------------------
 // Pitch

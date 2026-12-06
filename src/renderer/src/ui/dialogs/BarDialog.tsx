@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { setBarProperties } from '../../editor/commands';
 import { selectionRange } from '../../editor/selection';
 import { getState } from '../../editor/store';
-import type { MasterBar } from '../../model/types';
+import type { Direction, MasterBar } from '../../model/types';
+import { DIRECTIONS } from '../../model/directions';
 import { Dialog, Field } from './Dialog';
 
 const KEY_NAMES: Record<number, [string, string]> = {
@@ -55,6 +56,11 @@ export function BarDialog() {
   const [feel, setFeel] = useState(mb.tripletFeel ?? '');
   const [doubleBar, setDoubleBar] = useState(!!endMb.doubleBar);
   const [lineBreak, setLineBreak] = useState(!!mb.lineBreak);
+  const isTarget = (d: Direction) => DIRECTIONS.find((x) => x.id === d)?.kind === 'target';
+  // Targets (segno, coda, fine) go on the first bar, a jump (D.S. al Coda…) on the last.
+  const [targets, setTargets] = useState<Direction[]>((mb.directions ?? []).filter(isTarget));
+  const [jump, setJump] = useState<Direction | ''>((endMb.directions ?? []).find((d) => !isTarget(d)) ?? '');
+  const [pickup, setPickup] = useState(!!mb.pickup);
 
   const onOk = () => {
     // Like the signatures, the swing feel only changes when it was edited, so bars of a
@@ -71,13 +77,19 @@ export function BarDialog() {
       all,
       // Bar-specific marks go on the first / last bar of the range.
       first: {
+        ...(from === to ? { directions: [...targets, ...(jump ? [jump] : [])] } : { directions: [...targets, ...(mb.directions ?? []).filter((d) => !isTarget(d))] }),
+        ...(from === 0 ? { pickup } : {}),
         repeatStart,
         endings,
         section: section.trim() || undefined,
         tempo: from > 0 && tempoChange ? tempo : undefined,
         lineBreak: from > 0 && lineBreak,
       },
-      last: { repeatEnd: repeatEnd > 1 ? repeatEnd : 0, doubleBar },
+      last: {
+        repeatEnd: repeatEnd > 1 ? repeatEnd : 0,
+        doubleBar,
+        ...(from === to ? {} : { directions: [...(endMb.directions ?? []).filter(isTarget), ...(jump ? [jump] : [])] }),
+      },
       songTempo: from === 0 ? tempo : undefined,
     });
   };
@@ -191,6 +203,37 @@ export function BarDialog() {
             ))}
           </span>
         </Field>
+        <Field label="Jump targets" hint={`Marks on bar ${from + 1} that jumps lead to.`}>
+          <span className="inline">
+            {DIRECTIONS.filter((d) => d.kind === 'target').map((d) => (
+              <label className="check" key={d.id}>
+                <input
+                  type="checkbox"
+                  checked={targets.includes(d.id)}
+                  onChange={(e) => setTargets(e.target.checked ? [...targets, d.id] : targets.filter((x) => x !== d.id))}
+                />{' '}
+                {d.label}
+              </label>
+            ))}
+          </span>
+        </Field>
+        <Field label="Jump" hint={`At the end of bar ${to + 1}; playback follows it.`}>
+          <select value={jump} onChange={(e) => setJump(e.target.value as Direction | '')}>
+            <option value="">None</option>
+            {DIRECTIONS.filter((d) => d.kind === 'jump').map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {from === 0 && (
+          <Field label="Pickup bar">
+            <label className="check">
+              <input type="checkbox" checked={pickup} onChange={(e) => setPickup(e.target.checked)} /> the first bar is a pickup (as long as its notes)
+            </label>
+          </Field>
+        )}
         <Field label="Triplet feel">
           <select value={feel} onChange={(e) => setFeel(e.target.value as '')}>
             <option value="">None (straight)</option>

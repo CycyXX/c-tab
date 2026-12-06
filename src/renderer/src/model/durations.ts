@@ -48,7 +48,8 @@ export function voiceFill(voice: Voice, mb: MasterBar): BarFill {
   if (voice.beats.length === 0) return 'empty';
   const have = voiceTicks(voice);
   const want = barTicks(mb);
-  if (Math.abs(have - want) < TICK_EPS) return 'full';
+  // A pickup bar is as long as its notes.
+  if (Math.abs(have - want) < TICK_EPS || (mb.pickup && have < want)) return 'full';
   return have < want ? 'under' : 'over';
 }
 

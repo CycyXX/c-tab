@@ -89,6 +89,8 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Delete note / delete beat / insert beat | Del / Ctrl+Del / Insert |
 | Insert bar / append bar / delete bar | Ctrl+Insert / Ctrl+Shift+Enter / Ctrl+Shift+Del |
 | Repeat start / end, section marker | Ctrl+Shift+R / Ctrl+Alt+R, Shift+M |
+| Segno, Coda, Fine, D.C. / D.S. jumps, pickup bar | in Bar properties (F6); playback follows the jumps |
+| Fermata | Shift+F |
 | Line break (bar starts a new line) | Enter |
 | Bar, track, song properties | F6, F7, F5 |
 | Copy, cut, paste, paste-insert, duplicate | Ctrl+C, X, V, Shift+V, D |
@@ -103,6 +105,7 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 
 ## Limitations
 - Staves without tablature (MusicXML, piano, vocals) are imported onto a standard guitar or bass tuning; notes that don't fit are left out.
+- A fermata is shown but playback keeps the note's written length.
 - Editing during playback stops playback. Pan changes take effect after the next edit.
 - All drum tracks play on the General MIDI drum channel, so their mute, solo and effects act on all drum tracks together.
 - The reference recording only opens network paths (\servershare) that you picked in C-Tab, not ones a song file points to.

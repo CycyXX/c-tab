@@ -1,5 +1,6 @@
 import { barTicks, beatTicks } from '../model/durations';
 import { DRUM_LANES } from '../model/instruments';
+import { DIRECTIONS, directionLabel } from '../model/directions';
 import { pitchName } from '../model/pitch';
 import type { Beat, Note, Song, Track } from '../model/types';
 
@@ -185,6 +186,7 @@ function layoutBar(song: Song, track: Track, b: number, rows: number[], firstOfE
   const key = (t: number) => Math.round(t * 1000);
   const byTick = new Map<number, Column>();
   let end = barTicks(mb);
+  let content = 0;
   bar.voices.forEach((v, voice) => {
     let t = 0;
     v.beats.forEach((beat, index) => {
@@ -198,13 +200,17 @@ function layoutBar(song: Song, track: Track, b: number, rows: number[], firstOfE
       t += beatTicks(beat);
     });
     end = Math.max(end, t);
+    content = Math.max(content, t);
   });
+  if (b === 0 && mb.pickup && content > 0) end = content;
   const columns = [...byTick.values()].sort((p, q) => p.tick - q.tick);
 
   const lines = rows.map(() => (mb.repeatStart ? ':-' : '-'));
   const above: Annotation[][] = [[], []];
   const palmMute: [number, number][] = [];
-  const sectionText = [mb.section ? `[${mb.section}]` : '', mb.endings?.length ? `${mb.endings.join('.,')}.` : '']
+  const targets = (mb.directions ?? []).filter((d) => DIRECTIONS.find((x) => x.id === d)?.kind === 'target').map(directionLabel);
+  const jumps = (mb.directions ?? []).filter((d) => DIRECTIONS.find((x) => x.id === d)?.kind === 'jump').map(directionLabel);
+  const sectionText = [mb.section ? `[${mb.section}]` : '', ...targets, mb.endings?.length ? `${mb.endings.join('.,')}.` : '']
     .filter(Boolean)
     .join(' ');
   if (sectionText) above[ROW_SECTIONS].push({ col: 0, text: sectionText });
@@ -244,6 +250,7 @@ function layoutBar(song: Song, track: Track, b: number, rows: number[], firstOfE
   const close = mb.repeatEnd ? ':|' : mb.doubleBar ? '||' : '|';
   lines.forEach((_, i) => (lines[i] += close));
   if (mb.repeatEnd && mb.repeatEnd > 2) above[ROW_TEXT].push({ col: lines[0].length - 2, text: `x${mb.repeatEnd}` });
+  if (jumps.length) above[ROW_SECTIONS].push({ col: Math.max(0, lines[0].length - jumps.join(' ').length - 1), text: jumps.join(' ') });
   return { lines, above, palmMute };
 }
 

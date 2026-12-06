@@ -75,6 +75,8 @@ export interface Beat {
   technique?: 'tap' | 'slap' | 'pop';
   tremolo?: 8 | 16 | 32;
   fadeIn?: boolean;
+  /** Hold sign over the beat (shown; playback keeps the written length). */
+  fermata?: 'short' | 'medium' | 'long';
 }
 
 export interface Voice {
@@ -104,7 +106,33 @@ export interface MasterBar {
   doubleBar?: boolean;
   /** This bar starts a new line (page layout). Ignored on the first bar. */
   lineBreak?: boolean;
+  /** Segno, coda, fine and the jumps (D.C., D.S. al Coda…); playback follows them. */
+  directions?: Direction[];
+  /** First bar only: a pickup, as long as its notes (shorter than the time signature). */
+  pickup?: boolean;
 }
+
+/** Jump targets and jumps, as in Guitar Pro. See model/directions.ts. */
+export type Direction =
+  | 'segno'
+  | 'segnoSegno'
+  | 'coda'
+  | 'doubleCoda'
+  | 'fine'
+  | 'daCapo'
+  | 'daCapoAlCoda'
+  | 'daCapoAlDoubleCoda'
+  | 'daCapoAlFine'
+  | 'dalSegno'
+  | 'dalSegnoAlCoda'
+  | 'dalSegnoAlDoubleCoda'
+  | 'dalSegnoAlFine'
+  | 'dalSegnoSegno'
+  | 'dalSegnoSegnoAlCoda'
+  | 'dalSegnoSegnoAlDoubleCoda'
+  | 'dalSegnoSegnoAlFine'
+  | 'toCoda'
+  | 'toDoubleCoda';
 
 export type TrackKind = 'guitar' | 'bass' | 'drums';
 export type StaffView = 'both' | 'tab' | 'score';

@@ -6,7 +6,7 @@ import { getState, isDirty, loadDocument, markSaved, redo, setState, undo } from
 import { bindingId, bindingsFor, eventToKeys, findBinding, setKeymapOverrides } from '../src/renderer/src/app/keymap';
 import { paletteEntries, searchPalette } from '../src/renderer/src/app/palette';
 import { newSong } from '../src/renderer/src/model/factory';
-import { barTicks, voiceTicks, ticksToDurations } from '../src/renderer/src/model/durations';
+import { barTicks, voiceFill, voiceTicks, ticksToDurations } from '../src/renderer/src/model/durations';
 import { parsePitch, pitchName, placePitches } from '../src/renderer/src/model/pitch';
 import { parseSong, serializeSong, suggestedFileName } from '../src/renderer/src/io/ctabFile';
 import { exportMidi } from '../src/renderer/src/io/midiExport';
@@ -708,5 +708,65 @@ describe('recording sync points (B2)', () => {
       syncPoints: [{ bar: 1, ms: 2600 }, { bar: 1, ms: 3000 }, { bar: 2, ms: 2000 }, { bar: 3, ms: 'x' }, { bar: 3, ms: 7000 }, { bar: 99, ms: 9000 }],
     };
     expect(parseSong(JSON.stringify(s)).reference?.syncPoints).toEqual([{ bar: 1, ms: 2600 }, { bar: 3, ms: 7000 }]);
+  });
+});
+
+describe('song structure (B6)', () => {
+  const playOrder = (song: ReturnType<typeof getState>['song']) => {
+    const settings = new Settings();
+    const { score } = toAlphaTab(song, settings);
+    const file = new midi.MidiFile();
+    const gen = new midi.MidiFileGenerator(score, settings, new midi.AlphaSynthMidiFileHandler(file));
+    gen.generate();
+    return gen.tickLookup.masterBars.map((m) => m.masterBar.index);
+  };
+
+  it('plays D.C. al Fine and Segno / D.S. al Coda / To Coda', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 4);
+    song.masterBars[1].directions = ['fine'];
+    song.masterBars[3].directions = ['daCapoAlFine'];
+    expect(playOrder(song)).toEqual([0, 1, 2, 3, 0, 1]);
+    const s2 = newSong([{ kind: 'guitar', strings: 6 }], 6);
+    s2.masterBars[1].directions = ['segno'];
+    s2.masterBars[2].directions = ['toCoda'];
+    s2.masterBars[3].directions = ['dalSegnoAlCoda'];
+    s2.masterBars[4].directions = ['coda'];
+    expect(playOrder(s2)).toEqual([0, 1, 2, 3, 1, 2, 4, 5]);
+  });
+
+  it('keeps directions, the pickup bar and fermatas through Guitar Pro and the file', () => {
+    cmd.setFret(5);
+    cmd.toggleFermata();
+    cmd.setBarProperties({ from: 0, to: 0, all: {}, first: { directions: ['segno'], pickup: true }, last: {} });
+    const song = getState().song;
+    expect(song.masterBars[0]).toMatchObject({ directions: ['segno'], pickup: true });
+    expect(voiceFill(song.tracks[0].bars[0].voices[0], song.masterBars[0])).toBe('full');
+    const back = importScoreBytes(exportGuitarPro(song), new Settings());
+    expect(back.masterBars[0]).toMatchObject({ directions: ['segno'], pickup: true });
+    expect(back.tracks[0].bars[0].voices[0].beats[0].fermata).toBe('medium');
+    const raw = JSON.parse(serializeSong(song));
+    raw.masterBars[1].pickup = true;
+    raw.masterBars[1].directions = ['coda', 'sideways', 'coda'];
+    raw.tracks[0].bars[0].voices[0].beats[0].fermata = 'forever';
+    const parsed = parseSong(JSON.stringify(raw));
+    expect(parsed.masterBars[0].pickup).toBe(true);
+    expect(parsed.masterBars[1].pickup).toBeUndefined();
+    expect(parsed.masterBars[1].directions).toEqual(['coda']);
+    expect(parsed.tracks[0].bars[0].voices[0].beats[0].fermata).toBeUndefined();
+    // Inserting a bar before the pickup makes the new first bar a normal one.
+    setState({ cursor: { ...getState().cursor, bar: 0, beat: 0 } });
+    cmd.insertBarBefore();
+    expect(getState().song.masterBars.some((m) => m.pickup)).toBe(false);
+  });
+
+  it('shows directions in text tab and keeps the pickup bar short', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 2);
+    song.masterBars[0].pickup = true;
+    song.tracks[0].bars[0].voices[0].beats = [{ duration: 8, notes: [{ string: 0, fret: 3 }] }];
+    song.masterBars[1].directions = ['coda', 'daCapoAlCoda'];
+    const text = asciiTab(song, { header: false });
+    expect(text).toContain('Coda');
+    expect(text).toContain('D.C. al Coda');
+    expect(text.split('\n').find((l) => l.startsWith('e|'))).toMatch(/^e\|-3---\|/);
   });
 });

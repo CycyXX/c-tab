@@ -2,7 +2,8 @@ import { emptyBar, emptyMeta, newId, newMasterBar, newTrack } from '../model/fac
 import { DURATIONS } from '../model/durations';
 import { clampCapo, clampInt, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
 import { MAX_FRET } from '../model/pitch';
-import type { Bar, Beat, MasterBar, Note, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
+import type { Bar, Beat, Direction, MasterBar, Note, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
+import { DIRECTION_IDS } from '../model/directions';
 
 /** The .ctab format version this build writes. */
 export const CURRENT_VERSION = 1;
@@ -77,7 +78,7 @@ export function parseSong(text: string): Song {
   return song;
 }
 
-function parseMasterBar(v: unknown): MasterBar {
+function parseMasterBar(v: unknown, index: number): MasterBar {
   const m = isObj(v) ? v : {};
   const mb: MasterBar = { num: clampTimeNum(m.num), den: clampTimeDen(m.den), key: clampInt(m.key, [-7, 7], 0) };
   if (m.minor === true) mb.minor = true;
@@ -91,6 +92,9 @@ function parseMasterBar(v: unknown): MasterBar {
   if (m.tripletFeel === '8th' || m.tripletFeel === '16th') mb.tripletFeel = m.tripletFeel;
   if (m.doubleBar === true) mb.doubleBar = true;
   if (m.lineBreak === true) mb.lineBreak = true;
+  const dirs = arr(m.directions).filter((d): d is Direction => typeof d === 'string' && DIRECTION_IDS.has(d));
+  if (dirs.length) mb.directions = [...new Set(dirs)];
+  if (index === 0 && m.pickup === true) mb.pickup = true;
   return mb;
 }
 
@@ -150,6 +154,8 @@ function parseBeat(b: Raw, track: Track): Beat {
   else delete beat.tuplet;
   if (b.grace === 'before' || b.grace === 'on') beat.grace = b.grace;
   else delete beat.grace;
+  if (b.fermata === 'short' || b.fermata === 'medium' || b.fermata === 'long') beat.fermata = b.fermata;
+  else delete beat.fermata;
   // One note per string, inside the track's strings and frets.
   const notes = new Map<number, Note>();
   for (const n of arr(b.notes)) {

@@ -54,7 +54,9 @@ export function copy(): boolean {
       const tr = song.tracks[t];
       tracks.push({ kind: tr.kind, tuning: [...tr.tuning], bars: clone(tr.bars.slice(r.start.bar, r.end.bar + 1)) });
     }
-    clip = { kind: 'bars', masterBars: clone(song.masterBars.slice(r.start.bar, r.end.bar + 1)), tracks };
+    // A pasted bar is never a pickup (only the song's first bar can be one).
+    const masterBars = clone(song.masterBars.slice(r.start.bar, r.end.bar + 1)).map(({ pickup: _, ...mb }) => mb);
+    clip = { kind: 'bars', masterBars, tracks };
     const n = r.end.bar - r.start.bar + 1;
     setState({ status: `Copied ${n} bar${n > 1 ? 's' : ''}${tracks.length > 1 ? ` in ${tracks.length} tracks` : ''}` });
     return true;

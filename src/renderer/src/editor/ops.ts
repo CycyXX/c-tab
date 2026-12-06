@@ -13,6 +13,8 @@ export function voiceOf(song: Song, track: number, bar: number, voice: number): 
 }
 
 export function insertMasterBars(song: Song, index: number, count = 1, template?: MasterBar) {
+  // Only the first bar can be a pickup.
+  if (index === 0 && count > 0) delete song.masterBars[0]?.pickup;
   for (let i = 0; i < count; i++) {
     const prev = template ?? song.masterBars[Math.min(index, song.masterBars.length) - 1] ?? song.masterBars[0];
     const mb = newMasterBar(prev);
