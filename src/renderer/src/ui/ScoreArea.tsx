@@ -78,10 +78,12 @@ export function ScoreArea() {
       midiVolumes = s.song.tracks.map((t) => t.volume);
       view.render({ song: s.song, view: s.view, tracks: visibleTracks(s) });
     };
-    // The new MIDI carries the volumes itself: drop the live factors set by applyMixer.
+    // The new MIDI carries the volumes itself: drop the live factors set by applyMixer,
+    // except the focus-track lowering.
     view.onScoreLoaded = chain(view.onScoreLoaded, () => {
       const score = view.converted?.score;
-      if (score) view.api.changeTrackVolume(score.tracks, 1);
+      const s = getState();
+      score?.tracks.forEach((at, i) => view.api.changeTrackVolume([at], focusFactor(s, i)));
     });
     render(getState());
     sendTrackEffects(getState().song.tracks);
@@ -92,16 +94,17 @@ export function ScoreArea() {
       const tracksChanged = visibleTracks(s).join() !== visibleTracks(prev).join();
       if (s.song !== prev.song || s.view !== prev.view || tracksChanged) {
         if (s.song !== prev.song && s.view === prev.view && !tracksChanged && mixerOnlyChange(prev.song, s.song)) {
-          applyMixer(s.song);
+          applyMixer(s);
         } else render(s);
-      }
+      } else if (s.play.focus !== prev.play.focus || (s.play.focus && s.cursor.track !== prev.cursor.track)) applyMixer(s);
       if (s.cursor !== prev.cursor || s.anchor !== prev.anchor) {
         followCursor = true;
         drawOverlay();
       }
     });
 
-    function applyMixer(song: Song) {
+    function applyMixer(s: EditorState) {
+      const song = s.song;
       const score = view.converted?.score;
       if (!score) return;
       // A track generated at volume 0 has no level to scale: generate the MIDI again.
@@ -113,7 +116,7 @@ export function ScoreArea() {
         const at = score.tracks[i];
         if (!at) return;
         // A factor on top of the volume already in the MIDI, so it is not applied twice.
-        view.api.changeTrackVolume([at], t.volume / midiVolumes[i]);
+        view.api.changeTrackVolume([at], (t.volume / midiVolumes[i]) * focusFactor(s, i));
         view.api.changeTrackMute([at], t.mute);
         view.api.changeTrackSolo([at], t.solo);
         at.playbackInfo.volume = Math.round(t.volume * 16);
@@ -186,3 +189,9 @@ export function ScoreArea() {
   );
 }
 
+/** Volume of the other tracks while one track has the focus (about -10 dB). */
+const FOCUS_LEVEL = 0.3;
+
+function focusFactor(s: EditorState, track: number): number {
+  return s.play.focus && track !== s.cursor.track ? FOCUS_LEVEL : 1;
+}

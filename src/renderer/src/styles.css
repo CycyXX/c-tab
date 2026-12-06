@@ -157,7 +157,7 @@ input.invalid {
   margin-left: 6px;
 }
 .speed input {
-  width: 90px;
+  width: 70px;
 }
 .speed span,
 .zoom {
@@ -166,7 +166,7 @@ input.invalid {
   font-variant-numeric: tabular-nums;
 }
 .time {
-  min-width: 80px;
+  min-width: 72px;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
   margin-left: 6px;
@@ -817,6 +817,7 @@ body.printing .sidebar,
 body.printing .fretboard,
 body.printing .statusbar,
 body.printing .overlay,
+body.printing .beat-counter,
 body.printing .at-cursors {
   display: none !important;
 }
@@ -864,4 +865,41 @@ body.printing .at-cursors {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+}
+
+/* Visual metronome over the top right corner of the score, while playing */
+.center {
+  position: relative;
+}
+.beat-counter {
+  position: absolute;
+  top: 10px;
+  right: 26px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(28, 29, 34, 0.85);
+  pointer-events: none;
+}
+.beat-counter .bar-no {
+  min-width: 2em;
+  text-align: right;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim);
+}
+.beat-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.15);
+}
+.beat-dot.on {
+  background: var(--accent2);
+}
+.beat-dot.on.first {
+  background: var(--accent);
 }

@@ -201,6 +201,16 @@ export const COMMANDS: Record<string, CommandDef> = {
     run: () => setPlay({ speed: Math.min(2, Math.round((getState().play.speed + 0.1) * 100) / 100) }),
   },
   'play.reference': { label: 'Reference audio…', group: 'Playback', run: open({ type: 'reference' }) },
+  'play.trainer': { label: 'Speed trainer…', group: 'Playback', run: open({ type: 'trainer' }) },
+  'play.focus': {
+    label: 'Focus on the current track (others quieter)',
+    group: 'Playback',
+    run: () => {
+      const focus = !getState().play.focus;
+      setPlay({ focus });
+      setState({ status: focus ? 'Focus: the other tracks play quieter' : 'Focus off' });
+    },
+  },
 
   // View
   'view.staff': { label: 'Staff view', group: 'View', run: (v) => cmd.setStaffView((v as StaffView) ?? 'both') },

@@ -10,6 +10,7 @@ import { runtime } from '../app/runtime';
 import { getState, isDirty, setState, useEditor } from '../editor/store';
 import { setHumanize } from '../engine/humanize';
 import { ScoreArea } from './ScoreArea';
+import { BeatCounter } from './BeatCounter';
 import { Palette, Toolbar } from './Toolbar';
 import { Sidebar } from './Sidebar';
 import { Fretboard } from './Fretboard';
@@ -17,6 +18,7 @@ import { StatusBar } from './StatusBar';
 import { TrackDialog } from './dialogs/TrackDialog';
 import { BarDialog } from './dialogs/BarDialog';
 import { CommandPalette } from './dialogs/CommandPalette';
+import { TrainerDialog } from './dialogs/TrainerDialog';
 import {
   BendDialog,
   DynamicsDialog,
@@ -109,6 +111,8 @@ function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']
       return <ShortcutsDialog />;
     case 'palette':
       return <CommandPalette />;
+    case 'trainer':
+      return <TrainerDialog />;
     case 'reference':
       return <ReferenceDialog />;
     case 'print':
@@ -155,6 +159,11 @@ export function App() {
     void window.ctab.getSettings().then((settings) => {
       setKeymapOverrides(settings.keymap as KeymapOverrides | undefined);
       if (settings.notePreview === false) setState({ play: { ...getState().play, preview: false } });
+      const tr = settings.trainer as { from?: unknown; to?: unknown; step?: unknown } | undefined;
+      if (tr && typeof tr.from === 'number' && typeof tr.to === 'number' && typeof tr.step === 'number') {
+        const trainer = { on: false, from: tr.from, to: tr.to, step: tr.step };
+        if ([trainer.from, trainer.to, trainer.step].every((v) => v > 0 && v <= 2)) setState({ play: { ...getState().play, trainer } });
+      }
       if (settings.humanize === false) {
         setHumanize(false);
         // The first song may already have been sent to the synthesizer humanized.
@@ -200,6 +209,7 @@ export function App() {
           <Sidebar />
           <div className="center">
             <ScoreArea />
+            <BeatCounter />
             {fretboard && <Fretboard />}
           </div>
         </div>

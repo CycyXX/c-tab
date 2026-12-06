@@ -143,6 +143,8 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         sep,
         item('Metronome', 'play.metronome', 'C'),
         item('Count-in', 'play.countIn', 'Ctrl+Shift+M'),
+        item('Focus on Current Track', 'play.focus'),
+        item('Speed Trainer…', 'play.trainer'),
         item('Hear Notes While Editing', 'play.preview', 'Ctrl+Shift+H'),
         sep,
         item('Reference Audio…', 'play.reference'),

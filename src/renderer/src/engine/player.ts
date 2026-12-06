@@ -25,6 +25,10 @@ export class Player {
   private playStart = 0;
   /** Play requested while the MIDI was being regenerated after an edit. */
   private pendingPlay: (() => void) | null = null;
+  /** The last reported play position, to work out the current beat between updates. */
+  private clock = { tick: 0, at: 0, tempo: 120 };
+  /** When a note preview was started (performance.now(); 0 = none). */
+  private previewAt = 0;
   /** Note just entered, played once the re-rendered score has reached the synthesizer. */
   private pendingPreview: { cursor: Cursor; time: number } | null = null;
 
@@ -44,11 +48,16 @@ export class Player {
       }
     });
     api.playerPositionChanged.on((e) => {
+      this.clock = { tick: e.currentTick, at: performance.now(), tempo: e.modifiedTempo || e.originalTempo || 120 };
       setPlay({ time: e.currentTime / 1000, endTime: e.endTime / 1000 });
       if (e.isSeek) resetEffects();
       this.syncReference(e.isSeek);
     });
-    api.playerFinished.on(() => this.stopReference());
+    // Also fired each time a loop starts over; the recording then follows the jump back.
+    api.playerFinished.on(() => {
+      if (this.api.isLooping) this.loopPassed();
+      else this.stopReference();
+    });
     // Fired with the generated MIDI before it reaches the synthesizer.
     api.midiLoad.on((file) => {
       const score = api.score;
@@ -102,6 +111,7 @@ export class Player {
     if (!beat || beat.notes.length === 0) return;
     try {
       this.api.playBeat(beat);
+      this.previewAt = performance.now();
     } catch (e) {
       console.warn('Note preview failed', e);
     }
@@ -109,6 +119,16 @@ export class Player {
 
   get api() {
     return this.view.api;
+  }
+
+  /**
+   * While a note preview sounds, the synthesizer counts as playing without saying so, and
+   * ignores play(). Pausing ends the preview; play() then starts the song as asked.
+   */
+  private endPreview() {
+    if (!this.previewAt) return;
+    this.previewAt = 0;
+    this.api.pause();
   }
 
   /** Stops the recording and releases it; call before the view is destroyed. */
@@ -140,6 +160,7 @@ export class Player {
       this.api.pause();
       return;
     }
+    this.endPreview();
     const st = getState();
     const cache = this.api.tickCache;
     const mb = this.view.converted?.score.masterBars[st.cursor.bar];
@@ -159,6 +180,7 @@ export class Player {
       setState({ status: 'Preparing playback…' });
       return;
     }
+    this.endPreview();
     const { cursor } = getState();
     const beat = this.view.atBeat(cursor.track, cursor.bar, cursor.voice, cursor.beat);
     const cache = this.api.tickCache;
@@ -205,6 +227,48 @@ export class Player {
 
   clearLoopRange() {
     this.api.playbackRange = null;
+  }
+
+  // ------------------------------------------------------------------ practice
+
+  /** The loop has started over: the speed trainer plays the next pass faster. */
+  private loopPassed() {
+    const { play } = getState();
+    if (!play.trainer.on) return;
+    const { to, step } = play.trainer;
+    const speed = Math.min(to, Math.round((play.speed + step) * 100) / 100);
+    if (speed <= play.speed) return;
+    setPlay({ speed });
+    this.applyOptions();
+    setState({ status: `Speed trainer: ${Math.round(speed * 100)} %${speed >= to ? ' (target reached)' : ''}` });
+  }
+
+  /**
+   * The bar and beat being played now, for the visual metronome. Moves on smoothly between
+   * the synthesizer's position updates.
+   */
+  beatPosition(now = performance.now()): { bar: number; beat: number; beats: number } | null {
+    const cache = this.api.tickCache;
+    if (!cache || !cache.masterBars.length) return null;
+    const c = this.clock;
+    let tick = c.tick + (Math.max(0, now - c.at) * c.tempo * 960) / 60000;
+    // A loop starts over at its end (the synthesizer may report a little past it).
+    const r = this.api.playbackRange;
+    if (this.api.isLooping && r && r.endTick > r.startTick && tick >= r.endTick)
+      tick = r.startTick + ((tick - r.endTick) % (r.endTick - r.startTick));
+    const lookup = cache.masterBars.find((m) => tick >= m.start && tick < m.end) ?? null;
+    if (!lookup) return null;
+    const mb = lookup.masterBar;
+    const num = mb.timeSignatureNumerator;
+    const den = mb.timeSignatureDenominator;
+    let beatTicks = 3840 / den;
+    let beats = num;
+    // Compound meters (6/8, 9/8, 12/8) count dotted quarters.
+    if (den >= 8 && num % 3 === 0 && num > 3) {
+      beatTicks *= 3;
+      beats = num / 3;
+    }
+    return { bar: mb.index, beat: Math.min(beats - 1, Math.floor((tick - lookup.start) / beatTicks)), beats };
   }
 
   // ------------------------------------------------------------------ reference audio

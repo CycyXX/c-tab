@@ -112,6 +112,8 @@ export function Toolbar() {
         <span className="time">
           {formatTime(play.time)} / {formatTime(play.endTime)}
         </span>
+        <Btn label="Focus" title="Focus on the current track: the other tracks play quieter" command="play.focus" active={play.focus} className="text" />
+        <Btn label="Trainer" title="Speed trainer: loop and get faster each pass" command="play.trainer" active={play.trainer.on} className="text" />
         <Btn label="🎧 Ref" title="Reference recording (compare with the real song)" command="play.reference" className="text" />
       </div>
       <div className="group">

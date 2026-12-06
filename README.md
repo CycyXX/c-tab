@@ -40,6 +40,9 @@ Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several t
 - Clicking a bar during playback moves playback to that bar.
 - Each note sounds as you enter it, together with the other notes of its chord. Turn this off with the 🔉 button or Ctrl+Shift+H.
 - **F8 / F9** change the speed (25–200 %). **C** (or Ctrl+M) turns the metronome on and off. **Ctrl+Shift+M** turns the count-in on and off.
+- **Trainer** (Playback > Speed Trainer) loops the selection (or the current bar) and plays each pass a little faster, for example from 60 % up to 100 % in 5 % steps.
+- **Focus** plays the track the cursor is in at full volume and the other tracks quieter, so you can hear your part in the band.
+- While playing, the bar number and a light for each beat show in the top right corner of the score.
 - The sidebar has mute, solo, volume and pan for each track.
 - **Ref** attaches a recording of your song (mp3/wav/ogg/flac/m4a). It plays in sync with the tab and follows the speed setting without changing pitch. Set the offset to where bar 1 starts. The crossfader balances recording and tab.
 - The built-in sound bank is MuseScore General. You can load any other GM SoundFont (.sf2/.sf3) in **Preferences** (Ctrl+,).

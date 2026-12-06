@@ -642,7 +642,7 @@ export function RecoverDialog({ json }: { json: string }) {
   );
 }
 
-async function saveSetting(key: string, value: unknown) {
+export async function saveSetting(key: string, value: unknown) {
   const settings = await window.ctab.getSettings();
   await window.ctab.setSettings({ ...settings, [key]: value });
 }

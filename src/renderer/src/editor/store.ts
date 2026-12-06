@@ -28,6 +28,14 @@ export interface ViewState {
   staff: StaffView | null;
 }
 
+/** Each pass of the loop plays `step` faster, from `from` up to `to` (1 = 100 %). */
+export interface SpeedTrainer {
+  on: boolean;
+  from: number;
+  to: number;
+  step: number;
+}
+
 export interface PlayState {
   playing: boolean;
   ready: boolean;
@@ -37,6 +45,9 @@ export interface PlayState {
   /** Play each note as it is entered. */
   preview: boolean;
   speed: number;
+  /** The cursor's track plays at full volume, the other tracks quieter. */
+  focus: boolean;
+  trainer: SpeedTrainer;
   /** Seconds, for display. */
   time: number;
   endTime: number;
@@ -53,6 +64,7 @@ export type DialogState =
   | { type: 'tuplet' }
   | { type: 'shortcuts' }
   | { type: 'palette' }
+  | { type: 'trainer' }
   | { type: 'preferences' }
   | { type: 'reference' }
   | { type: 'print' }
@@ -100,7 +112,7 @@ export const useEditor = create<EditorState>()(() => ({
   anchor: null,
   input: { duration: 8, dots: 0 },
   view: { layout: 'page', zoom: 1, multiTrack: false, fretboard: true, staff: null },
-  play: { playing: false, ready: false, loop: false, metronome: false, countIn: false, preview: true, speed: 1, time: 0, endTime: 0 },
+  play: { playing: false, ready: false, loop: false, metronome: false, countIn: false, preview: true, speed: 1, focus: false, trainer: { on: false, from: 0.6, to: 1, step: 0.05 }, time: 0, endTime: 0 },
   dialog: null,
   status: '',
   undoStack: [],
