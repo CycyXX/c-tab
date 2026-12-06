@@ -57,7 +57,7 @@ Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several t
 
 ## Keyboard shortcuts
 
-Press F1 or `?` in the app for the full list.
+Press F1 or `?` in the app for the full list; click Change next to a command to give it other keys (saved in the settings). Ctrl+Shift+P finds any command by typing part of its name.
 
 | Action | Keys |
 |---|---|

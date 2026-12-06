@@ -52,6 +52,7 @@ export type DialogState =
   | { type: 'dynamics' }
   | { type: 'tuplet' }
   | { type: 'shortcuts' }
+  | { type: 'palette' }
   | { type: 'preferences' }
   | { type: 'reference' }
   | { type: 'print' }

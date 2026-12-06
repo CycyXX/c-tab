@@ -1,8 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { clampTempo, clampTimeDen, clampTimeNum } from '../../model/limits';
 import * as cmd from '../../editor/commands';
 import { edit, getState, setState, useEditor } from '../../editor/store';
-import { BINDINGS } from '../../app/keymap';
+import {
+  FIXED_COMMANDS,
+  bindingId,
+  bindingsFor,
+  eventToKeys,
+  findBinding,
+  setKeymapOverrides,
+  type KeymapOverrides,
+} from '../../app/keymap';
+import { paletteEntries, paletteId, type PaletteEntry } from '../../app/palette';
 import { COMMANDS } from '../../app/registry';
 import { fileNew, recover } from '../../app/files';
 import { printScore } from '../../app/print';
@@ -339,49 +348,120 @@ export function TupletDialog() {
 // ------------------------------------------------------------------------------ Shortcuts
 
 export function ShortcutsDialog() {
-  const groups = new Map<string, { label: string; keys: string[] }[]>();
-  const seen = new Map<string, { label: string; keys: string[] }>();
-  for (const b of BINDINGS) {
-    const c = COMMANDS[b.command];
-    if (!c) continue;
-    const id = b.command === 'note.digit' ? 'digit' : `${b.command}:${b.command === 'note.duration' ? 'd' : String(b.arg ?? '')}`;
-    let entry = seen.get(id);
-    if (!entry) {
-      let label = c.label;
-      if (b.command === 'note.duration') label = 'Duration: whole, half, quarter, 8th, 16th, 32nd, 64th';
-      if (b.command === 'view.staff') label = `Staff view: ${b.arg}`;
-      if (b.command === 'view.layout') label = `Layout: ${b.arg}`;
-      entry = { label, keys: [] };
-      seen.set(id, entry);
-      const list = groups.get(c.group) ?? [];
-      list.push(entry);
-      groups.set(c.group, list);
+  const [overrides, setOverrides] = useState<KeymapOverrides>({});
+  const [recording, setRecording] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const entries = useMemo(() => {
+    const list = paletteEntries();
+    list.push({ command: 'edit.escape', label: COMMANDS['edit.escape'].label, group: COMMANDS['edit.escape'].group, keys: [] });
+    return list;
+  }, []);
+
+  useEffect(() => {
+    void window.ctab.getSettings().then((s) => {
+      const k = s.keymap;
+      if (k && typeof k === 'object') setOverrides(k as KeymapOverrides);
+    });
+  }, []);
+
+  const apply = (next: KeymapOverrides) => {
+    setKeymapOverrides(next);
+    setOverrides(next);
+    void saveSetting('keymap', next);
+  };
+
+  const record = (id: string, e: React.KeyboardEvent) => {
+    if (e.key === 'Tab') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      setRecording(null);
+      return;
     }
-    const k = b.command === 'note.digit' ? '0–9' : b.command === 'note.duration' ? 'Ctrl+1…7' : b.keys;
-    if (!entry.keys.includes(k)) entry.keys.push(k);
-  }
+    const label = entries.find((x) => paletteId(x) === id)?.label ?? '';
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      apply({ ...overrides, [id]: [] });
+      setNote(`“${label}” has no shortcut now.`);
+      setRecording(null);
+      return;
+    }
+    const keys = eventToKeys(e.nativeEvent);
+    if (!keys) return; // only a modifier so far
+    const next: KeymapOverrides = { ...overrides, [id]: [keys] };
+    const other = findBinding(keys);
+    let msg = `${keys} now runs “${label}”.`;
+    if (other && bindingId(other.command, other.arg) !== id) {
+      if (FIXED_COMMANDS.has(other.command)) {
+        setNote(`${keys} enters frets and cannot be changed.`);
+        return;
+      }
+      const otherId = bindingId(other.command, other.arg);
+      next[otherId] = bindingsFor(other.command, other.arg).filter((k) => k !== keys);
+      msg += ` It no longer runs “${entries.find((x) => paletteId(x) === otherId)?.label ?? COMMANDS[other.command]?.label}”.`;
+    }
+    apply(next);
+    setNote(msg);
+    setRecording(null);
+  };
+
+  const groups = new Map<string, PaletteEntry[]>();
+  for (const e of entries) groups.set(e.group, [...(groups.get(e.group) ?? []), e]);
+  const changed = Object.keys(overrides).length > 0;
+
   return (
-    <Dialog title="Keyboard Shortcuts" wide>
+    <Dialog
+      title="Keyboard Shortcuts"
+      wide
+      footer={
+        <button disabled={!changed} onClick={() => apply({})} title="Use the original shortcuts again">
+          Reset all
+        </button>
+      }
+    >
+      <p className="hint">
+        Click Change, then press the new keys (Backspace: no shortcut, Escape: keep). Fret digits 0–9 are fixed. {note}
+      </p>
       <div className="shortcuts">
+        <div className="shortcut-group">
+          <h4>Notes</h4>
+          <div className="shortcut">
+            <span>Enter fret (two digits quickly for 10+)</span>
+            <span className="keys">
+              <kbd>0–9</kbd>
+            </span>
+          </div>
+        </div>
         {[...groups].map(([group, list]) => (
           <div key={group} className="shortcut-group">
             <h4>{group}</h4>
-            {list.map((e) => (
-              <div key={e.label} className="shortcut">
-                <span>{e.label}</span>
-                <span className="keys">
-                  {e.keys.map((k) => (
-                    <kbd key={k}>{k}</kbd>
-                  ))}
-                </span>
-              </div>
-            ))}
+            {list.map((e) => {
+              const id = paletteId(e);
+              const keys = bindingsFor(e.command, e.arg);
+              const rec = recording === id;
+              return (
+                <div key={id} className={`shortcut ${rec ? 'recording' : ''}`}>
+                  <span>{e.label}</span>
+                  <span className="keys">
+                    {rec ? <kbd>press keys…</kbd> : keys.map((k) => <kbd key={k}>{k}</kbd>)}
+                    <button
+                      className="shortcut-change"
+                      aria-label={`Change the shortcut of ${e.label}`}
+                      onClick={() => setRecording(rec ? null : id)}
+                      onKeyDown={(ev) => rec && record(id, ev)}
+                      onBlur={() => rec && setRecording(null)}
+                    >
+                      {rec ? 'Cancel' : 'Change'}
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>
       <p className="hint">
         Mouse: click a string in the tab to place the cursor; drag or Shift+click to select; double-click above the staff for bar
-        properties. Click the fretboard to enter notes.
+        properties. Click the fretboard to enter notes. The menus show the original shortcuts.
       </p>
     </Dialog>
   );

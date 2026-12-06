@@ -206,6 +206,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'view.zoomReset': { label: 'Reset zoom', group: 'View', run: () => setView({ zoom: 1 }) },
   'view.fretboard': { label: 'Fretboard', group: 'View', run: () => setView({ fretboard: !getState().view.fretboard }) },
   'help.shortcuts': { label: 'Keyboard shortcuts', group: 'Help', run: open({ type: 'shortcuts' }) },
+  'app.palette': { label: 'Find a command', group: 'Help', run: open({ type: 'palette' }) },
 };
 
 const round = (n: number) => Math.round(n * 100) / 100;

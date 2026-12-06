@@ -3,7 +3,8 @@ import { Settings, exporter, midi } from '@coderline/alphatab';
 import * as cmd from '../src/renderer/src/editor/commands';
 import * as clip from '../src/renderer/src/editor/clipboard';
 import { getState, isDirty, loadDocument, markSaved, redo, setState, undo } from '../src/renderer/src/editor/store';
-import { eventToKeys, findBinding } from '../src/renderer/src/app/keymap';
+import { bindingId, bindingsFor, eventToKeys, findBinding, setKeymapOverrides } from '../src/renderer/src/app/keymap';
+import { paletteEntries, searchPalette } from '../src/renderer/src/app/palette';
 import { newSong } from '../src/renderer/src/model/factory';
 import { barTicks, voiceTicks, ticksToDurations } from '../src/renderer/src/model/durations';
 import { parsePitch, pitchName, placePitches } from '../src/renderer/src/model/pitch';
@@ -481,5 +482,46 @@ describe('batch 3 regressions', () => {
     expect(suggestedFileName(song, 'ctab')).toBe('_CON.ctab');
     song.meta.title = 'Song. ';
     expect(suggestedFileName(song, 'ctab')).toBe('Song.ctab');
+  });
+});
+
+describe('command palette and shortcuts', () => {
+  it('finds commands by fuzzy name, best match first', () => {
+    const entries = paletteEntries();
+    expect(searchPalette(entries, 'palm')[0].command).toBe('note.palmMute');
+    expect(searchPalette(entries, 'pm')[0].command).toBe('note.palmMute');
+    expect(searchPalette(entries, 'loop')[0].command).toBe('play.loop');
+    expect(searchPalette(entries, 'zzzq')).toEqual([]);
+    // Commands with a value are offered once per value, with their keys.
+    const half = entries.find((e) => e.command === 'note.duration' && e.arg === 1)!;
+    expect(half.label).toMatch(/Half/);
+    expect(half.keys).toEqual(['Ctrl+2']);
+    expect(entries.some((e) => e.command === 'note.digit')).toBe(false);
+  });
+
+  it('puts recently used commands first when nothing is typed', () => {
+    const entries = paletteEntries();
+    const list = searchPalette(entries, '', ['bar.clear|null']);
+    expect(list[0].command).toBe('bar.clear');
+  });
+
+  it('applies changed shortcuts and takes a reassigned key from its old command', () => {
+    try {
+      setKeymapOverrides({ [bindingId('bar.clear')]: ['H'] });
+      expect(findBinding('H')?.command).toBe('bar.clear');
+      expect(bindingsFor('note.hammer')).toEqual([]);
+      expect(bindingsFor('bar.clear')).toEqual(['H']);
+      setKeymapOverrides({ [bindingId('play.metronome')]: [] });
+      expect(bindingsFor('play.metronome')).toEqual([]);
+      expect(findBinding('C')).toBeUndefined();
+      // Fret digits stay.
+      setKeymapOverrides({ [bindingId('note.digit', 1)]: ['Q'], [bindingId('bar.clear')]: ['5'] });
+      expect(findBinding('1')?.command).toBe('note.digit');
+      expect(findBinding('5')?.command).toBe('note.digit');
+    } finally {
+      setKeymapOverrides({});
+    }
+    expect(findBinding('H')?.command).toBe('note.hammer');
+    expect(findBinding('Ctrl+Shift+P')?.command).toBe('app.palette');
   });
 });

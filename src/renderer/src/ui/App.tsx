@@ -3,7 +3,7 @@ import * as cmd from '../editor/commands';
 import * as clip from '../editor/clipboard';
 import * as files from '../app/files';
 import * as store from '../editor/store';
-import { handleKeyDown } from '../app/keymap';
+import { handleKeyDown, setKeymapOverrides, type KeymapOverrides } from '../app/keymap';
 import { runCommand } from '../app/registry';
 import { checkRecovery, openBytes, startAutosave, windowTitle } from '../app/files';
 import { runtime } from '../app/runtime';
@@ -16,6 +16,7 @@ import { Fretboard } from './Fretboard';
 import { StatusBar } from './StatusBar';
 import { TrackDialog } from './dialogs/TrackDialog';
 import { BarDialog } from './dialogs/BarDialog';
+import { CommandPalette } from './dialogs/CommandPalette';
 import {
   BendDialog,
   DynamicsDialog,
@@ -106,6 +107,8 @@ function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']
       return <TupletDialog />;
     case 'shortcuts':
       return <ShortcutsDialog />;
+    case 'palette':
+      return <CommandPalette />;
     case 'reference':
       return <ReferenceDialog />;
     case 'print':
@@ -150,6 +153,7 @@ export function App() {
 
     // Sound preferences. The SoundFont itself is loaded by the ScoreView (soundFont.ts).
     void window.ctab.getSettings().then((settings) => {
+      setKeymapOverrides(settings.keymap as KeymapOverrides | undefined);
       if (settings.notePreview === false) setState({ play: { ...getState().play, preview: false } });
       if (settings.humanize === false) {
         setHumanize(false);

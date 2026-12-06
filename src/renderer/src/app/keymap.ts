@@ -12,7 +12,7 @@ export interface Binding {
  * Letters use the character on the key (works with QWERTZ/AZERTY), digits use the
  * physical key so Shift+digit still works on Swiss/German layouts.
  */
-export const BINDINGS: Binding[] = [
+export const DEFAULT_BINDINGS: Binding[] = [
   // Navigation
   { keys: 'ArrowLeft', command: 'nav.left' },
   { keys: 'ArrowRight', command: 'nav.right' },
@@ -105,6 +105,7 @@ export const BINDINGS: Binding[] = [
 
   // Tracks
   { keys: 'F7', command: 'track.properties' },
+  { keys: 'Ctrl+Shift+P', command: 'app.palette' },
   { keys: 'Ctrl+Shift+Insert', command: 'track.add' },
 
   // Playback
@@ -142,10 +143,67 @@ export const BINDINGS: Binding[] = [
   { keys: 'Ctrl+0', command: 'view.zoomReset' },
 ];
 
-const byKeys = new Map(BINDINGS.map((b) => [b.keys, b]));
+/** Identifies a binding's action: a command and its argument. */
+export const bindingId = (command: string, arg?: unknown) => `${command}|${JSON.stringify(arg ?? null)}`;
 
+/** The user's changes: binding id -> its keys ([] = no shortcut). Stored in the settings. */
+export type KeymapOverrides = Record<string, string[]>;
+
+/** Commands whose keys cannot be changed (fret digits are typed). */
+export const FIXED_COMMANDS = new Set(['note.digit']);
+
+/** The keys in effect: the defaults with the user's changes. */
+export let BINDINGS: Binding[] = DEFAULT_BINDINGS;
+let byKeys = new Map<string, Binding>();
 /** Symbol keys that have a binding, such as "+" and "?". */
-const BOUND_SYMBOLS = new Set(BINDINGS.map((b) => b.keys.slice(b.keys.lastIndexOf('+', b.keys.length - 2) + 1)).filter((k) => k.length === 1 && !/[A-Z0-9]/.test(k)));
+let BOUND_SYMBOLS = new Set<string>();
+
+const lastKey = (keys: string) => keys.slice(keys.lastIndexOf('+', keys.length - 2) + 1);
+
+function rebuild() {
+  byKeys = new Map(BINDINGS.map((b) => [b.keys, b]));
+  BOUND_SYMBOLS = new Set(BINDINGS.map((b) => lastKey(b.keys)).filter((k) => k.length === 1 && !/[A-Z0-9]/.test(k)));
+}
+rebuild();
+
+/**
+ * Applies the user's shortcut changes. A key given to a command is taken from any default
+ * binding that had it, so one key never runs two commands.
+ */
+export function setKeymapOverrides(overrides: KeymapOverrides | null | undefined) {
+  const o = overrides && typeof overrides === 'object' ? overrides : {};
+  // Keys of fixed commands (the fret digits) cannot be given to another command.
+  const claimed = new Set<string>(DEFAULT_BINDINGS.filter((b) => FIXED_COMMANDS.has(b.command)).map((b) => b.keys));
+  const added: Binding[] = [];
+  for (const [id, keys] of Object.entries(o)) {
+    if (!Array.isArray(keys)) continue;
+    const sep = id.indexOf('|');
+    const command = id.slice(0, sep);
+    if (FIXED_COMMANDS.has(command)) continue;
+    let arg: unknown;
+    try {
+      arg = JSON.parse(id.slice(sep + 1)) ?? undefined;
+    } catch {
+      continue;
+    }
+    for (const k of keys) {
+      if (typeof k !== 'string' || !k || claimed.has(k)) continue;
+      claimed.add(k);
+      added.push(arg === undefined ? { keys: k, command } : { keys: k, command, arg });
+    }
+  }
+  const kept = DEFAULT_BINDINGS.filter(
+    (b) => FIXED_COMMANDS.has(b.command) || (!(bindingId(b.command, b.arg) in o) && !claimed.has(b.keys)),
+  );
+  BINDINGS = [...kept, ...added];
+  rebuild();
+}
+
+/** The keys that run a command (with this argument), in the order they are listed. */
+export function bindingsFor(command: string, arg?: unknown): string[] {
+  const id = bindingId(command, arg);
+  return BINDINGS.filter((b) => bindingId(b.command, b.arg) === id).map((b) => b.keys);
+}
 
 /** Converts a keyboard event into the "Ctrl+Shift+Alt+Key" form used above. */
 export function eventToKeys(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>): string | null {

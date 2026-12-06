@@ -157,7 +157,7 @@ export function buildMenu(win: BrowserWindow, recent: string[]): Menu {
     },
     {
       label: 'Help',
-      submenu: [item('Keyboard Shortcuts', 'help.shortcuts', 'F1')],
+      submenu: [item('Find a Command…', 'app.palette', 'Ctrl+Shift+P'), item('Keyboard Shortcuts', 'help.shortcuts', 'F1')],
     },
   ];
   return Menu.buildFromTemplate(template);

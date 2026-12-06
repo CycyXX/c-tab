@@ -720,6 +720,54 @@ body:not(.playing) .at-cursors {
   stroke: var(--accent);
   stroke-width: 2;
 }
+.palette-input {
+  width: 100%;
+  font-size: 14px;
+  padding: 6px 8px;
+}
+.palette-list {
+  max-height: 50vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.palette-item {
+  display: grid;
+  grid-template-columns: 90px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.palette-item.active {
+  background: var(--accent);
+  color: #111;
+}
+.palette-item.active kbd {
+  color: var(--text);
+}
+.palette-group {
+  color: var(--dim);
+  font-size: 11px;
+}
+.palette-item.active .palette-group {
+  color: #222;
+}
+.shortcut-change {
+  font-size: 11px;
+  padding: 0 6px;
+}
+/* The keys and the Change button stay on one line; a long label wraps instead. */
+.shortcut .keys {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  align-items: flex-start;
+}
+.shortcut.recording kbd {
+  outline: 1px solid var(--accent);
+}
 .shortcuts {
   columns: 2;
   column-gap: 24px;
