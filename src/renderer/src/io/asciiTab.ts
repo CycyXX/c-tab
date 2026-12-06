@@ -1,6 +1,7 @@
 import { barTicks, beatTicks } from '../model/durations';
 import { DRUM_LANES } from '../model/instruments';
 import { DIRECTIONS, directionLabel } from '../model/directions';
+import { lyricsByBeat } from '../model/lyrics';
 import { pitchName } from '../model/pitch';
 import type { Beat, Note, Song, Track } from '../model/types';
 
@@ -41,6 +42,8 @@ interface BarBlock {
   above: Annotation[][];
   /** Columns from a PM start to its end, per palm-mute run. */
   palmMute: [number, number][];
+  /** Lyrics under the staff, one row per verse. */
+  below: Annotation[][];
 }
 
 /** Rows above the staff: sections and endings, then tempo, chords and text. */
@@ -115,6 +118,8 @@ function trackRows(track: Track, from: number, to: number): number[] {
 }
 
 function trackSystems(song: Song, track: Track, from: number, to: number, width: number): string[] {
+  const lyrics = lyricsByBeat(track);
+  const verses = track.lyrics?.length ?? 0;
   const rows = trackRows(track, from, to);
   const names = rowNames(track, rows);
   const prefix = names[0].length + 1;
@@ -127,7 +132,7 @@ function trackSystems(song: Song, track: Track, from: number, to: number, width:
     used = prefix;
   };
   for (let b = from; b <= to; b++) {
-    const block = layoutBar(song, track, b, rows, b === from);
+    const block = layoutBar(song, track, b, rows, b === from, lyrics, verses);
     const w = block.lines[0].length;
     if (line.length && used + w > width) flush();
     line.push(block);
@@ -140,11 +145,13 @@ function trackSystems(song: Song, track: Track, from: number, to: number, width:
 function renderSystem(blocks: BarBlock[], names: string[]): string[] {
   const lines = names.map((n) => `${n}|`);
   const above: Annotation[][] = [[], []];
+  const below: Annotation[][] = Array.from({ length: Math.max(0, ...blocks.map((b) => b.below.length)) }, () => []);
   const pm: [number, number][] = [];
   let x = lines[0].length;
   for (const b of blocks) {
     b.lines.forEach((l, i) => (lines[i] += l));
     b.above.forEach((row, r) => row.forEach((a) => above[r].push({ col: a.col + x, text: a.text })));
+    b.below.forEach((row, r) => row.forEach((a) => below[r].push({ col: a.col + x, text: a.text })));
     for (const [s, e] of b.palmMute) {
       const prev = pm[pm.length - 1];
       // A run that continues from the previous bar stays one run.
@@ -160,7 +167,7 @@ function renderSystem(blocks: BarBlock[], names: string[]): string[] {
     for (const [a, e] of pm) s = s.padEnd(a) + 'PM' + '-'.repeat(Math.max(0, e - a - 2)) + (e - a > 3 ? '|' : '');
     result.push(s.trimEnd());
   }
-  return [...result, ...lines];
+  return [...result, ...lines, ...below.filter((row) => row.length).map(placeText)];
 }
 
 /** Writes texts at their columns; one that would overlap the previous starts after it. */
@@ -180,7 +187,16 @@ interface Column {
   beats: { beat: Beat; voice: number; index: number }[];
 }
 
-function layoutBar(song: Song, track: Track, b: number, rows: number[], firstOfExport: boolean): BarBlock {
+function layoutBar(
+  song: Song,
+  track: Track,
+  b: number,
+  rows: number[],
+  firstOfExport: boolean,
+  lyrics: Map<Beat, string[]>,
+  verses: number,
+): BarBlock {
+  const below: Annotation[][] = Array.from({ length: verses }, () => []);
   const mb = song.masterBars[b];
   const bar = track.bars[b];
   const key = (t: number) => Math.round(t * 1000);
@@ -233,11 +249,14 @@ function layoutBar(song: Song, track: Track, b: number, rows: number[], firstOfE
       }
       return '';
     });
-    const w = Math.max(...cells.map((c) => c.length));
+    const sung = col.beats.flatMap(({ beat, voice }) => (voice === 0 ? (lyrics.get(beat) ?? []) : []));
+    // Wide enough for its syllable too, so the lyrics stay under their notes.
+    const w = Math.max(...cells.map((c) => c.length), ...sung.map((t) => t.length));
     const g = gap(next - col.tick);
     cells.forEach((c, i) => (lines[i] += c.padEnd(w, '-') + '-'.repeat(g)));
     const labels = col.beats.flatMap(({ beat }) => [beat.chord, beat.text]).filter((t): t is string => !!t);
     if (labels.length) above[ROW_TEXT].push({ col: x, text: labels.join(' ') });
+    sung.forEach((t, vi) => t && below[vi]?.push({ col: x, text: t }));
     const muted = col.beats.some(({ beat }) => beat.notes.some((n) => n.palmMute));
     if (muted && pmStart < 0) pmStart = x;
     if (!muted && pmStart >= 0 && col.beats.some(({ beat }) => beat.notes.length)) {
@@ -251,7 +270,7 @@ function layoutBar(song: Song, track: Track, b: number, rows: number[], firstOfE
   lines.forEach((_, i) => (lines[i] += close));
   if (mb.repeatEnd && mb.repeatEnd > 2) above[ROW_TEXT].push({ col: lines[0].length - 2, text: `x${mb.repeatEnd}` });
   if (jumps.length) above[ROW_SECTIONS].push({ col: Math.max(0, lines[0].length - jumps.join(' ').length - 1), text: jumps.join(' ') });
-  return { lines, above, palmMute };
+  return { lines, above, palmMute, below };
 }
 
 function tempoAt(song: Song, bar: number): number {

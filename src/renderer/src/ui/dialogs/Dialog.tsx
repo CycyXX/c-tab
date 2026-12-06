@@ -23,7 +23,9 @@ export function Dialog({ title, children, onOk, okLabel = 'OK', wide, footer }: 
   useEffect(() => {
     // Focus goes back where it was (the score) when the dialog closes.
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const first = ref.current?.querySelector<HTMLElement>('[data-autofocus], input, select, button');
+    // The marked field first; otherwise the first field or button.
+    const first =
+      ref.current?.querySelector<HTMLElement>('[data-autofocus]') ?? ref.current?.querySelector<HTMLElement>('input, select, textarea, button');
     first?.focus();
     if (first instanceof HTMLInputElement) first.select();
     // Escape also works when a click left the focus outside the dialog's fields.

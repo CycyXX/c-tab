@@ -19,6 +19,7 @@ import { TrackDialog } from './dialogs/TrackDialog';
 import { BarDialog } from './dialogs/BarDialog';
 import { CommandPalette } from './dialogs/CommandPalette';
 import { TrainerDialog } from './dialogs/TrainerDialog';
+import { LyricsDialog } from './dialogs/LyricsDialog';
 import {
   BendDialog,
   DynamicsDialog,
@@ -113,6 +114,8 @@ function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']
       return <CommandPalette />;
     case 'trainer':
       return <TrainerDialog />;
+    case 'lyrics':
+      return <LyricsDialog />;
     case 'reference':
       return <ReferenceDialog />;
     case 'print':

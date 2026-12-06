@@ -4,6 +4,7 @@ import { clampCapo, clampInt, clampPitch, clampTempo, clampTimeDen, clampTimeNum
 import { MAX_FRET } from '../model/pitch';
 import type { Bar, Beat, Direction, MasterBar, Note, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
 import { DIRECTION_IDS } from '../model/directions';
+import { MAX_VERSES } from '../model/lyrics';
 
 /** The .ctab format version this build writes. */
 export const CURRENT_VERSION = 1;
@@ -132,6 +133,13 @@ function parseTrack(t: Raw, index: number, barCount: number): Track {
     track.eq = { low: num(eq.low, -12, 12, 0), mid: num(eq.mid, -12, 12, 0), high: num(eq.high, -12, 12, 0) };
   }
   if (t.ringOut !== undefined) track.ringOut = t.ringOut === true;
+  const verses = arr(t.lyrics)
+    .filter(isObj)
+    .filter((v) => typeof v.text === 'string' && v.text.trim())
+    .slice(0, MAX_VERSES)
+    .map((v) => ({ startBar: clampInt(v.startBar, [0, Math.max(0, barCount - 1)], 0), text: (v.text as string).slice(0, 100_000) }));
+  if (verses.length) track.lyrics = verses;
+  else delete track.lyrics;
   const bars = arr(t.bars);
   for (let i = 0; i < barCount; i++) track.bars.push(parseBar(bars[i], track));
   return track;

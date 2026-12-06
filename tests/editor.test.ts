@@ -12,6 +12,7 @@ import { parseSong, serializeSong, suggestedFileName } from '../src/renderer/src
 import { exportMidi } from '../src/renderer/src/io/midiExport';
 import { exportGuitarPro } from '../src/renderer/src/io/gpExport';
 import { asciiTab } from '../src/renderer/src/io/asciiTab';
+import { chunksToText, lyricChunks, lyricsByBeat } from '../src/renderer/src/model/lyrics';
 import { applyTaps, barTimeline, recordingAt, syncAnchors } from '../src/renderer/src/engine/referenceSync';
 import { toAlphaTab } from '../src/renderer/src/engine/toAlphaTab';
 import { fromAlphaTab, importScoreBytes } from '../src/renderer/src/engine/fromAlphaTab';
@@ -768,5 +769,56 @@ describe('song structure (B6)', () => {
     expect(text).toContain('Coda');
     expect(text).toContain('D.C. al Coda');
     expect(text.split('\n').find((l) => l.startsWith('e|'))).toMatch(/^e\|-3---\|/);
+  });
+});
+
+describe('lyrics (B7)', () => {
+  const sung = () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 3);
+    song.tracks[0].bars[0].voices[0].beats = [
+      { duration: 4, notes: [{ string: 0, fret: 3 }] },
+      { duration: 4, notes: [] },
+      { duration: 4, notes: [{ string: 0, fret: 5 }] },
+      { duration: 4, notes: [{ string: 0, fret: 5, tie: true }] },
+    ];
+    song.tracks[0].bars[1].voices[0].beats = [
+      { duration: 16, grace: 'before', notes: [{ string: 0, fret: 2 }] },
+      { duration: 2, notes: [{ string: 0, fret: 3 }] },
+      { duration: 2, notes: [{ string: 0, fret: 7 }] },
+    ];
+    song.tracks[0].lyrics = [{ startBar: 0, text: 'Hel-lo  dark+ness' }];
+    return song;
+  };
+
+  it('puts one syllable on each played note, skipping rests, ties and grace notes', () => {
+    expect(lyricChunks('Hel-lo  dark+ness')).toEqual(['Hel-', 'lo', '', 'dark ness']);
+    const song = sung();
+    const t = song.tracks[0];
+    const map = lyricsByBeat(t);
+    const at = (bar: number, beat: number) => map.get(t.bars[bar].voices[0].beats[beat])?.[0];
+    expect([at(0, 0), at(0, 1), at(0, 2), at(0, 3), at(1, 0), at(1, 1), at(1, 2)]).toEqual(['Hel-', undefined, 'lo', undefined, undefined, undefined, 'dark ness']);
+    expect(chunksToText(['Hel-', 'lo', '', 'dark ness'])).toBe('Hel- lo  dark+ness');
+  });
+
+  it('keeps lyrics through Guitar Pro, the file and bar edits', () => {
+    const song = sung();
+    const back = importScoreBytes(exportGuitarPro(song), new Settings());
+    const verses = back.tracks[0].lyrics!;
+    expect(verses[0].startBar).toBe(0);
+    expect(lyricChunks(verses[0].text)).toEqual(['Hel-', 'lo', '', 'dark ness']);
+    const parsed = parseSong(serializeSong({ ...song, tracks: [{ ...song.tracks[0], lyrics: [{ startBar: 99, text: 'la' }, { startBar: 0, text: '  ' }] }] }));
+    expect(parsed.tracks[0].lyrics).toEqual([{ startBar: 2, text: 'la' }]);
+    loadDocument(song, null);
+    setState({ cursor: { ...getState().cursor, bar: 0, beat: 0 } });
+    cmd.insertBarBefore();
+    expect(getState().song.tracks[0].lyrics?.[0].startBar).toBe(1);
+  });
+
+  it('writes the lyrics under the text tab', () => {
+    const lines = asciiTab(sung(), { header: false }).split('\n');
+    const e = lines.findIndex((l) => l.startsWith('e|'));
+    const lyric = lines[e + 6];
+    expect(lyric).toContain('Hel-');
+    expect(lyric.indexOf('Hel-')).toBe(lines[e].indexOf('3'));
   });
 });

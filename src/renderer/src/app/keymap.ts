@@ -106,6 +106,7 @@ export const DEFAULT_BINDINGS: Binding[] = [
   { keys: 'Shift+M', command: 'bar.section' },
 
   // Tracks
+  { keys: 'Ctrl+Shift+L', command: 'track.lyrics' },
   { keys: 'F7', command: 'track.properties' },
   { keys: 'Ctrl+Shift+P', command: 'app.palette' },
   { keys: 'Ctrl+Shift+Insert', command: 'track.add' },

@@ -6,7 +6,7 @@ import { longer, shorter, voiceFill } from '../model/durations';
 import { clampCapo, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
 import { emptyBar, newTrack, type NewTrackOptions } from '../model/factory';
 import { MAX_FRET, placePitches } from '../model/pitch';
-import type { Beat, Dynamic, DurationValue, MasterBar, Note, Song, SongMeta, StaffView, Track, Voice } from '../model/types';
+import type { Beat, Dynamic, DurationValue, LyricsVerse, MasterBar, Note, Song, SongMeta, StaffView, Track, Voice } from '../model/types';
 import {
   deleteMasterBars,
   fillWithRests,
@@ -848,6 +848,22 @@ export function updateTrack(index: number, patch: TrackPatch, label = 'Track set
       Object.assign(song.tracks[index], p);
     },
     { mergeKey, mergeMs: 1500, keepSelection: true },
+  );
+}
+
+/** Replaces a track's lyrics (empty verses are dropped). */
+export function setLyrics(index: number, verses: LyricsVerse[]) {
+  edit(
+    'Lyrics',
+    (song) => {
+      const last = song.masterBars.length - 1;
+      const clean = verses
+        .filter((v) => v.text.trim())
+        .map((v) => ({ startBar: Math.max(0, Math.min(last, Math.round(v.startBar) || 0)), text: v.text }));
+      if (clean.length) song.tracks[index].lyrics = clean;
+      else delete song.tracks[index].lyrics;
+    },
+    { keepSelection: true },
   );
 }
 

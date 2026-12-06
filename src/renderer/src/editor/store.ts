@@ -65,6 +65,7 @@ export type DialogState =
   | { type: 'shortcuts' }
   | { type: 'palette' }
   | { type: 'trainer' }
+  | { type: 'lyrics' }
   | { type: 'preferences' }
   | { type: 'reference' }
   | { type: 'print' }

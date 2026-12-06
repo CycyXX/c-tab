@@ -78,6 +78,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
       submenu: [
         item('Add Track…', 'track.add', 'Ctrl+Shift+Insert'),
         item('Track Properties / Tuning…', 'track.properties', 'F7'),
+        item('Lyrics…', 'track.lyrics', 'Ctrl+Shift+L'),
         item('Duplicate Track', 'track.duplicate'),
         item('Delete Track', 'track.delete'),
         sep,

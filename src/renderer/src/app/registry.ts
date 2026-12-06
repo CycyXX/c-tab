@@ -154,6 +154,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     group: 'Tracks',
     run: () => setState({ dialog: { type: 'track', track: getState().cursor.track } }),
   },
+  'track.lyrics': { label: 'Lyrics…', group: 'Tracks', run: open({ type: 'lyrics' }) },
   'track.duplicate': { label: 'Duplicate track', group: 'Tracks', run: () => cmd.duplicateTrack(getState().cursor.track) },
   'track.delete': {
     label: 'Delete track',

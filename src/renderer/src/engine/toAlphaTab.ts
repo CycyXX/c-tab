@@ -1,5 +1,6 @@
 import { model, type Settings } from '@coderline/alphatab';
 import type { Beat, Direction, Dynamic, Note, Song, Track } from '../model/types';
+import { lyricsByBeat } from '../model/lyrics';
 
 /** Identifies a beat in our model. beat === -1 marks the placeholder of an empty voice. */
 export interface BeatRef {
@@ -187,6 +188,7 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
     const trackBeats: model.Beat[][][] = [];
     const trackBars: model.Bar[] = [];
     const chordIds = new Map<string, string>();
+    const lyrics = track.lyrics?.length ? lyricsByBeat(track) : null;
     let dynamic: model.DynamicValue = model.DynamicValue.F;
 
     track.bars.forEach((bar, bi) => {
@@ -219,6 +221,8 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
         } else {
           beats.forEach((beat, i) => {
             const ab = convertBeat(beat, track, isDrums, staff, chordIds);
+            const syllables = lyrics?.get(beat);
+            if (syllables) ab.lyrics = [...syllables];
             if (beat.dynamics) dynamic = DYNAMICS[beat.dynamics];
             ab.dynamics = dynamic;
             // Only show dynamics where the user set them.

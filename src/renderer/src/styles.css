@@ -903,3 +903,32 @@ body.printing .at-cursors {
 .beat-dot.on.first {
   background: var(--accent);
 }
+
+/* Lyrics dialog */
+.lyrics-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.lyrics-tabs button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.lyrics-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.lyrics-start input {
+  width: 64px;
+}
+.lyrics-text {
+  width: 100%;
+  font-family: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+.hint.warn {
+  color: var(--warn);
+}

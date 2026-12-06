@@ -3,8 +3,9 @@ import { emptyMeta, newId } from '../model/factory';
 import { DRUM_LANES, TRACK_COLORS } from '../model/instruments';
 import { findPresetName } from '../model/tunings';
 import { placePitches } from '../model/pitch';
-import type { Bar, Beat, Bend, BendKind, Direction, Dynamic, DurationValue, MasterBar, Note, Song, Track, TrackKind } from '../model/types';
+import type { Bar, Beat, Bend, BendKind, Direction, Dynamic, DurationValue, LyricsVerse, MasterBar, Note, Song, Track, TrackKind } from '../model/types';
 import { DIRECTION_TO_AT } from './toAlphaTab';
+import { MAX_VERSES, chunksToText, takesSyllable } from '../model/lyrics';
 
 /**
  * Imports Guitar Pro (3-7), MusicXML and other formats alphaTab can read. What could not be
@@ -156,6 +157,8 @@ function convertTrack(t: model.Track, index: number, barCount: number, losses: I
 
   // Beats play forte unless marked otherwise, so a different first dynamic is kept.
   let lastDyn: model.DynamicValue = model.DynamicValue.F;
+  /** First-voice beats with their source beat, to read the lyrics back. */
+  const lyricBeats: { bar: number; beat: Beat; source: model.Beat }[] = [];
   for (let bi = 0; bi < barCount; bi++) {
     const ab = staff.bars[bi];
     const bar: Bar = { voices: [{ beats: [] }] };
@@ -169,6 +172,7 @@ function convertTrack(t: model.Track, index: number, barCount: number, losses: I
           if (b.graceType === model.GraceType.OnBeat) beat.grace = 'on';
           else if (b.graceType !== model.GraceType.None) beat.grace = 'before';
           if (beat.grace) delete beat.tuplet;
+          if (vi === 0) lyricBeats.push({ bar: bi, beat, source: b });
           if (b.dynamics !== lastDyn) {
             if (DYN[b.dynamics]) beat.dynamics = DYN[b.dynamics];
             lastDyn = b.dynamics;
@@ -180,7 +184,24 @@ function convertTrack(t: model.Track, index: number, barCount: number, losses: I
     }
     track.bars.push(bar);
   }
+  const lyrics = readLyrics(lyricBeats);
+  if (lyrics.length) track.lyrics = lyrics;
   return track;
+}
+
+/** Turns the syllables on the beats back into verses (text from the first sung bar on). */
+function readLyrics(beats: { bar: number; beat: Beat; source: model.Beat }[]): LyricsVerse[] {
+  const count = Math.min(MAX_VERSES, Math.max(0, ...beats.map((b) => b.source.lyrics?.length ?? 0)));
+  const verses: LyricsVerse[] = [];
+  for (let vi = 0; vi < count; vi++) {
+    const first = beats.find((b) => b.source.lyrics?.[vi]);
+    if (!first) continue;
+    const chunks: string[] = [];
+    for (const b of beats) if (b.bar >= first.bar && takesSyllable(b.beat)) chunks.push(b.source.lyrics?.[vi] ?? '');
+    while (chunks.length && !chunks[chunks.length - 1]) chunks.pop();
+    verses.push({ startBar: first.bar, text: chunksToText(chunks) });
+  }
+  return verses;
 }
 
 function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean, notationOnly: boolean, losses: ImportLosses): Beat {

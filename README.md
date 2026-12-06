@@ -91,6 +91,7 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Repeat start / end, section marker | Ctrl+Shift+R / Ctrl+Alt+R, Shift+M |
 | Segno, Coda, Fine, D.C. / D.S. jumps, pickup bar | in Bar properties (F6); playback follows the jumps |
 | Fermata | Shift+F |
+| Lyrics of the current track (verses; syllables with -, two spaces skip a note) | Ctrl+Shift+L |
 | Line break (bar starts a new line) | Enter |
 | Bar, track, song properties | F6, F7, F5 |
 | Copy, cut, paste, paste-insert, duplicate | Ctrl+C, X, V, Shift+V, D |

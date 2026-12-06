@@ -21,6 +21,8 @@ export function insertMasterBars(song: Song, index: number, count = 1, template?
     song.masterBars.splice(index + i, 0, mb);
     for (const t of song.tracks) t.bars.splice(index + i, 0, emptyBar());
   }
+  // Lyrics keep starting on the same music.
+  for (const t of song.tracks) for (const v of t.lyrics ?? []) if (v.startBar >= index) v.startBar += count;
 }
 
 export function ensureBarCount(song: Song, count: number) {
@@ -46,6 +48,9 @@ export function deleteMasterBars(song: Song, index: number, count = 1) {
   if (after && tempo && !after.tempo) after.tempo = tempo;
   song.masterBars.splice(index, n);
   for (const t of song.tracks) t.bars.splice(index, n);
+  const last = song.masterBars.length - 1;
+  for (const t of song.tracks)
+    for (const v of t.lyrics ?? []) v.startBar = Math.min(last, v.startBar >= index + n ? v.startBar - n : Math.min(v.startBar, index));
 }
 
 export function noteOnString(beat: Beat, string: number): Note | undefined {

@@ -167,7 +167,19 @@ export interface Track {
   ringOut?: boolean;
   color: string;
   view: StaffView;
+  /** Lyrics, one entry per verse (see model/lyrics.ts). */
+  lyrics?: LyricsVerse[];
   bars: Bar[];
+}
+
+/**
+ * A verse of lyrics as typed: syllables go on the notes from `startBar` on. Words are
+ * separated by spaces, syllables by "-" (Hel-lo); two spaces skip a note and "+" puts
+ * several words on one note (Guitar Pro's rules).
+ */
+export interface LyricsVerse {
+  startBar: number;
+  text: string;
 }
 
 /** Delay times as note values, synced to the tempo ('.' dotted, 't' triplet). */
