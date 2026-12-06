@@ -167,6 +167,8 @@ export interface Track {
   ringOut?: boolean;
   color: string;
   view: StaffView;
+  /** Chord diagrams by chord name, for the beats' chord names (see model/chords.ts). */
+  chords?: Record<string, ChordShape>;
   /** Lyrics, one entry per verse (see model/lyrics.ts). */
   lyrics?: LyricsVerse[];
   bars: Bar[];
@@ -177,6 +179,13 @@ export interface Track {
  * separated by spaces, syllables by "-" (Hel-lo); two spaces skip a note and "+" puts
  * several words on one note (Guitar Pro's rules).
  */
+/** A chord diagram: one fret per string (index 0 = highest string, -1 = not played). */
+export interface ChordShape {
+  frets: number[];
+  /** Fret shown at the top of the diagram (1 = the nut). */
+  firstFret?: number;
+}
+
 export interface LyricsVerse {
   startBar: number;
   text: string;

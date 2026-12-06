@@ -20,6 +20,7 @@ import { BarDialog } from './dialogs/BarDialog';
 import { CommandPalette } from './dialogs/CommandPalette';
 import { TrainerDialog } from './dialogs/TrainerDialog';
 import { LyricsDialog } from './dialogs/LyricsDialog';
+import { ChordDialog } from './dialogs/ChordDialog';
 import {
   BendDialog,
   DynamicsDialog,
@@ -104,6 +105,8 @@ function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']
       return <BendDialog />;
     case 'text':
       return <TextDialog field={d.field} />;
+    case 'chord':
+      return <ChordDialog />;
     case 'dynamics':
       return <DynamicsDialog />;
     case 'tuplet':

@@ -13,6 +13,7 @@ import { exportMidi } from '../src/renderer/src/io/midiExport';
 import { exportGuitarPro } from '../src/renderer/src/io/gpExport';
 import { asciiTab } from '../src/renderer/src/io/asciiTab';
 import { chunksToText, lyricChunks, lyricsByBeat } from '../src/renderer/src/model/lyrics';
+import { chordName, findVoicings, identifyChord, parseChordName, shapeText } from '../src/renderer/src/model/chords';
 import { applyTaps, barTimeline, recordingAt, syncAnchors } from '../src/renderer/src/engine/referenceSync';
 import { toAlphaTab } from '../src/renderer/src/engine/toAlphaTab';
 import { fromAlphaTab, importScoreBytes } from '../src/renderer/src/engine/fromAlphaTab';
@@ -820,5 +821,82 @@ describe('lyrics (B7)', () => {
     const lyric = lines[e + 6];
     expect(lyric).toContain('Hel-');
     expect(lyric.indexOf('Hel-')).toBe(lines[e].indexOf('3'));
+  });
+});
+
+describe('chords (B8)', () => {
+  const STD = [64, 59, 55, 50, 45, 40];
+  const first = (name: string, tuning = STD, capo = 0) => findVoicings(tuning, capo, parseChordName(name)!).map(shapeText);
+
+  it('reads chord names', () => {
+    expect(chordName(parseChordName('F#m7/E')!)).toBe('F#m7/E');
+    expect(chordName(parseChordName('Bbmaj7')!)).toBe('Bbmaj7');
+    expect(chordName(parseChordName('A#M7')!)).toBe('Bbmaj7');
+    expect(chordName(parseChordName('Cmin')!)).toBe('Cm');
+    expect(chordName(parseChordName('G/G')!)).toBe('G');
+    expect(parseChordName('Hm')).toBeNull();
+    expect(parseChordName('Cblah')).toBeNull();
+  });
+
+  it('finds the usual open shapes first', () => {
+    expect(first('C')[0]).toBe('x32010');
+    expect(first('Am')[0]).toBe('x02210');
+    expect(first('G')[0]).toBe('320003');
+    expect(first('E')[0]).toBe('022100');
+    expect(first('D/F#')[0]).toMatch(/^2/);
+    // Every shape is the chord: only its notes, with the root in the bass.
+    for (const s of findVoicings(STD, 0, parseChordName('F')!)) {
+      const low = [...s.frets].reverse();
+      const pitches = s.frets.map((f, i) => (f >= 0 ? STD[i] + f : -1)).filter((p) => p >= 0);
+      expect(pitches.every((p) => [0, 5, 9].includes(p % 12))).toBe(true);
+      const bass = low.findIndex((f) => f >= 0);
+      expect((STD[5 - bass] + low[bass]) % 12).toBe(5);
+    }
+    // With a capo, frets count from the capo: G shapes at capo 2 sound as A.
+    expect(first('A', STD, 2)[0]).toBe('320003');
+    // Bass: four strings, still finds shapes.
+    expect(first('E5', [43, 38, 33, 28]).length).toBeGreaterThan(0);
+  });
+
+  it('names notes as a chord', () => {
+    expect(identifyChord([48, 52, 55, 60, 64])).toBe('C');
+    expect(identifyChord([45, 52, 57, 60, 64])).toBe('Am');
+    expect(identifyChord([42, 50, 57, 62, 66])).toBe('D/F#');
+    expect(identifyChord([40, 47])).toBe('E5');
+    expect(identifyChord([60])).toBeNull();
+  });
+
+  it('sets a chord with its diagram, writes the notes, and keeps it through files', () => {
+    loadDocument(newSong([{ kind: 'guitar', strings: 6 }], 2), null);
+    const am = { frets: [0, 1, 2, 2, 0, -1], firstFret: 1 };
+    cmd.setChord('Am', am, true);
+    let st = getState();
+    expect(st.song.tracks[0].chords).toEqual({ Am: am });
+    expect(beats()).toMatch(/^4:0\/0\+1\/1\+2\/2\+3\/2\+4\/0/);
+    expect(st.song.tracks[0].bars[0].voices[0].beats[0].chord).toBe('Am');
+    expect(asciiTab(st.song)).toContain('Chords: Am x02210');
+
+    // Shown above the staff with the diagram.
+    const { score } = toAlphaTab(st.song, new Settings());
+    const chord = score.tracks[0].staves[0].bars[0].voices[0].beats[0].chord!;
+    expect(chord.showDiagram).toBe(true);
+    expect(chord.strings).toEqual([0, 1, 2, 2, 0, -1]);
+
+    const back = importScoreBytes(exportGuitarPro(st.song), new Settings());
+    expect(back.tracks[0].chords?.Am?.frets).toEqual(am.frets);
+    expect(parseSong(serializeSong(st.song)).tracks[0].chords).toEqual({ Am: am });
+    const bad = parseSong(serializeSong({ ...st.song, tracks: [{ ...st.song.tracks[0], chords: { Am: { frets: [0, 1, 2] }, X: { frets: [99, 0, 0, 0, 0, 0] } } }] }));
+    expect(bad.tracks[0].chords).toBeUndefined();
+
+    // No diagram: the name stays, the diagram goes.
+    cmd.setChord('Am', null);
+    st = getState();
+    expect(st.song.tracks[0].chords).toBeUndefined();
+    expect(st.song.tracks[0].bars[0].voices[0].beats[0].chord).toBe('Am');
+
+    // Retuning with the pitches kept moves the diagram too (down a whole step: frets +2).
+    cmd.setChord('Am', am);
+    cmd.retuneTrack(0, [62, 57, 53, 48, 43, 38], 'D standard', true);
+    expect(shapeText(getState().song.tracks[0].chords!.Am)).toBe('x24432');
   });
 });

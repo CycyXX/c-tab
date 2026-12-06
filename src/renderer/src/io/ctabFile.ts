@@ -2,7 +2,7 @@ import { emptyBar, emptyMeta, newId, newMasterBar, newTrack } from '../model/fac
 import { DURATIONS } from '../model/durations';
 import { clampCapo, clampInt, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
 import { MAX_FRET } from '../model/pitch';
-import type { Bar, Beat, Direction, MasterBar, Note, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
+import type { Bar, Beat, ChordShape, Direction, MasterBar, Note, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
 import { DIRECTION_IDS } from '../model/directions';
 import { MAX_VERSES } from '../model/lyrics';
 
@@ -140,9 +140,25 @@ function parseTrack(t: Raw, index: number, barCount: number): Track {
     .map((v) => ({ startBar: clampInt(v.startBar, [0, Math.max(0, barCount - 1)], 0), text: (v.text as string).slice(0, 100_000) }));
   if (verses.length) track.lyrics = verses;
   else delete track.lyrics;
+  track.chords = parseChords(t.chords, tuning.length);
+  if (!track.chords || kind === 'drums') delete track.chords;
   const bars = arr(t.bars);
   for (let i = 0; i < barCount; i++) track.bars.push(parseBar(bars[i], track));
   return track;
+}
+
+/** Chord diagrams: names up to 40 characters, one fret (-1 = not played) per string. */
+function parseChords(v: unknown, strings: number): Record<string, ChordShape> | undefined {
+  if (!isObj(v)) return undefined;
+  const out: Record<string, ChordShape> = {};
+  for (const [name, s] of Object.entries(v)) {
+    if (!name.trim() || name.length > 40 || !isObj(s)) continue;
+    const frets = arr(s.frets);
+    if (frets.length !== strings || !frets.every((f) => Number.isInteger(f) && (f as number) >= -1 && (f as number) <= MAX_FRET)) continue;
+    if (!frets.some((f) => (f as number) >= 0)) continue;
+    out[name] = { frets: frets as number[], firstFret: clampInt(s.firstFret, [1, MAX_FRET], 1) };
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 function parseBar(v: unknown, track: Track): Bar {

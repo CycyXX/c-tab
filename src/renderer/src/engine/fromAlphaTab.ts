@@ -2,7 +2,7 @@ import { model, importer, type Settings } from '@coderline/alphatab';
 import { emptyMeta, newId } from '../model/factory';
 import { DRUM_LANES, TRACK_COLORS } from '../model/instruments';
 import { findPresetName } from '../model/tunings';
-import { placePitches } from '../model/pitch';
+import { MAX_FRET, placePitches } from '../model/pitch';
 import type { Bar, Beat, Bend, BendKind, Direction, Dynamic, DurationValue, LyricsVerse, MasterBar, Note, Song, Track, TrackKind } from '../model/types';
 import { DIRECTION_TO_AT } from './toAlphaTab';
 import { MAX_VERSES, chunksToText, takesSyllable } from '../model/lyrics';
@@ -212,7 +212,15 @@ function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean, not
   if (b.text) beat.text = b.text;
   if (b.fermata) beat.fermata = b.fermata.type === model.FermataType.Short ? 'short' : b.fermata.type === model.FermataType.Long ? 'long' : 'medium';
   const chordName = b.chord?.name;
-  if (chordName) beat.chord = chordName;
+  if (chordName) {
+    beat.chord = chordName;
+    // The diagram, once per chord name (the first one wins).
+    const strings = b.chord!.strings;
+    if (!drums && !notationOnly && strings.length === n && strings.some((s) => s >= 0) && !track.chords?.[chordName]) {
+      const frets = strings.map((s) => (s >= 0 && s <= MAX_FRET ? s : -1));
+      track.chords = { ...track.chords, [chordName]: { frets, firstFret: Math.max(1, b.chord!.firstFret || 1) } };
+    }
+  }
   if (b.brushType === model.BrushType.BrushUp || b.brushType === model.BrushType.ArpeggioUp) beat.strum = 'up';
   else if (b.brushType === model.BrushType.BrushDown || b.brushType === model.BrushType.ArpeggioDown) beat.strum = 'down';
   if (b.pickStroke === model.PickStroke.Up) beat.pick = 'up';

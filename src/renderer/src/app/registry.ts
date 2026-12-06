@@ -126,7 +126,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'note.pinch': { label: 'Pinch harmonic', group: 'Effects', run: () => cmd.toggleHarmonic('pinch') },
   'note.tap': { label: 'Tap (left hand)', group: 'Effects', run: () => cmd.toggleNoteFlag('tap') },
   'beat.text': { label: 'Text…', group: 'Effects', run: open({ type: 'text', field: 'text' }) },
-  'beat.chord': { label: 'Chord name…', group: 'Effects', run: open({ type: 'text', field: 'chord' }) },
+  'beat.chord': { label: 'Chord and diagram…', group: 'Effects', run: open({ type: 'chord' }) },
   'beat.dynamics': { label: 'Dynamics…', group: 'Effects', run: open({ type: 'dynamics' }) },
   'beat.strumDown': { label: 'Strum down', group: 'Effects', run: () => cmd.toggleStrum('down') },
   'beat.strumUp': { label: 'Strum up', group: 'Effects', run: () => cmd.toggleStrum('up') },

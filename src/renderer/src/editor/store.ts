@@ -59,7 +59,8 @@ export type DialogState =
   | { type: 'track'; track: number | null }
   | { type: 'bar' }
   | { type: 'bend' }
-  | { type: 'text'; field: 'text' | 'chord' | 'section' }
+  | { type: 'text'; field: 'text' | 'section' }
+  | { type: 'chord' }
   | { type: 'dynamics' }
   | { type: 'tuplet' }
   | { type: 'shortcuts' }

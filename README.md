@@ -27,6 +27,9 @@ The first `npm run dev`, `build` or `dist` downloads the built-in SoundFont (Mus
 6. Press F6 for bar properties: time signature, key, tempo change, repeats and their count, alternate endings, section name and triplet feel. Time and key changes carry forward until the next change.
 7. Press **Enter** to start a new line at the bar under the cursor, and Enter again to remove it. Lines without a break of yours are filled automatically. Breaks are saved with the song and used for print and PDF. Copied bars bring their breaks along, except on the first pasted bar.
 
+### Chords
+**Shift+C** names the chord on the beat (or the selected beats) and picks its diagram. Type a name such as Am, F#m7, Cadd9 or D/F#: C-Tab works out playable shapes for the track's tuning and capo and shows them as diagrams, easiest first (open shapes, then barre chords, then higher up the neck). It also offers the shape of the notes already on the beat, and names them when the dialog opens. Pick **No diagram** to show only the name. With **Write the chord's notes** on (the default for an empty beat), the shape's notes go into the beat. Each chord name has one diagram per track; the diagrams are listed at the top of the score, kept in Guitar Pro files and listed in the text tab ("Chords: Am x02210"). Changing the tuning with the pitches kept moves the diagrams too.
+
 Every command is also in the menus, the effect palette (its buttons light up for the note under the cursor) and the clickable fretboard at the bottom (Alt+F).
 
 ### Copy and paste
@@ -82,7 +85,7 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Dead, ghost, tap | X, G, Shift+P |
 | Accent, heavy accent, staccato | A, Shift+A, Shift+S |
 | Natural / pinch harmonic | N, Shift+N |
-| Text, chord name, dynamics | Shift+X, Shift+C, D |
+| Text, chord and diagram, dynamics | Shift+X, Shift+C, D |
 | Strum down / up, pick up / down, tremolo | Ctrl+Shift+D / U, U / Shift+U, Shift+O |
 | Move note to the neighbouring string, same pitch | Alt+↑ ↓ |
 | Transpose by a semitone / an octave | Ctrl+Shift+↑ ↓ / Shift+PgUp PgDn |

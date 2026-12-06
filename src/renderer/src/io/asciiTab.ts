@@ -4,6 +4,7 @@ import { DIRECTIONS, directionLabel } from '../model/directions';
 import { lyricsByBeat } from '../model/lyrics';
 import { pitchName } from '../model/pitch';
 import type { Beat, Note, Song, Track } from '../model/types';
+import { shapeText } from '../model/chords';
 
 /**
  * Plain-text ("ASCII") tablature, for forums, chat and e-mail.
@@ -79,6 +80,8 @@ export function asciiTab(song: Song, opts: AsciiTabOptions = {}): string {
         let line = `Tuning: ${low.join(' ')}`;
         if (track.capo) line += `   Capo: fret ${track.capo}`;
         out.push(line);
+        const chords = usedChords(track, first, end);
+        if (chords.length) out.push(`Chords: ${chords.join('   ')}`);
       }
       out.push('');
     }
@@ -87,6 +90,18 @@ export function asciiTab(song: Song, opts: AsciiTabOptions = {}): string {
 
   if (opts.header !== false) out.push(ASCII_LEGEND, '');
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
+/** "Am x02210" for each chord with a diagram used in the bars, in order of first use. */
+function usedChords(track: Track, from: number, to: number): string[] {
+  const names: string[] = [];
+  for (let b = from; b <= to; b++)
+    for (const v of track.bars[b]?.voices ?? [])
+      for (const beat of v.beats) if (beat.chord && !names.includes(beat.chord)) names.push(beat.chord);
+  return names.flatMap((n) => {
+    const shape = track.chords?.[n];
+    return shape && shape.frets.length === track.tuning.length ? [`${n} ${shapeText(shape)}`] : [];
+  });
 }
 
 function hasNotes(track: Track, from: number, to: number): boolean {

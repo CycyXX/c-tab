@@ -235,15 +235,15 @@ export function BendDialog() {
   );
 }
 
-// ------------------------------------------------------------------------------ Text / chord / section
+// ------------------------------------------------------------------------------ Text / section
 
-export function TextDialog({ field }: { field: 'text' | 'chord' | 'section' }) {
+export function TextDialog({ field }: { field: 'text' | 'section' }) {
   const st = getState();
   const beat = st.song.tracks[st.cursor.track].bars[st.cursor.bar].voices[st.cursor.voice]?.beats[st.cursor.beat];
   const initial =
-    field === 'section' ? (st.song.masterBars[st.cursor.bar].section ?? '') : field === 'chord' ? (beat?.chord ?? '') : (beat?.text ?? '');
+    field === 'section' ? (st.song.masterBars[st.cursor.bar].section ?? '') : (beat?.text ?? '');
   const [value, setValue] = useState(initial);
-  const title = field === 'section' ? `Section marker at bar ${st.cursor.bar + 1}` : field === 'chord' ? 'Chord name' : 'Text';
+  const title = field === 'section' ? `Section marker at bar ${st.cursor.bar + 1}` : 'Text';
   if (field !== 'section' && !beat && !st.anchor) {
     return (
       <Dialog title={title}>
@@ -256,7 +256,6 @@ export function TextDialog({ field }: { field: 'text' | 'chord' | 'section' }) {
       title={title}
       onOk={() => {
         if (field === 'section') cmd.setSection(value);
-        else if (field === 'chord') cmd.setChordName(value.trim());
         else cmd.setBeatText(value);
       }}
     >
@@ -264,7 +263,7 @@ export function TextDialog({ field }: { field: 'text' | 'chord' | 'section' }) {
         className="wide-input"
         value={value}
         list={field === 'section' ? 'section-suggest' : undefined}
-        placeholder={field === 'chord' ? 'e.g. Em7, D5, Cadd9' : field === 'section' ? 'e.g. Chorus' : ''}
+        placeholder={field === 'section' ? 'e.g. Chorus' : ''}
         onChange={(e) => setValue(e.target.value)}
       />
       {field === 'section' && (

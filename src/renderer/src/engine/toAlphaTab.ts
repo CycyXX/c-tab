@@ -291,7 +291,12 @@ function convertBeat(
       chordIds.set(beat.chord, id);
       const chord = new model.Chord();
       chord.name = beat.chord;
-      chord.showDiagram = false;
+      const shape = track.kind !== 'drums' ? track.chords?.[beat.chord] : undefined;
+      if (shape && shape.frets.length === track.tuning.length) {
+        chord.strings = [...shape.frets];
+        chord.firstFret = shape.firstFret ?? 1;
+        chord.showDiagram = true;
+      } else chord.showDiagram = false;
       chord.showFingering = false;
       staff.addChord(id, chord);
     }

@@ -128,7 +128,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         item('Tap', 'note.tap', 'Shift+P'),
         sep,
         item('Text…', 'beat.text', 'Shift+X'),
-        item('Chord Name…', 'beat.chord', 'Shift+C'),
+        item('Chord and Diagram…', 'beat.chord', 'Shift+C'),
         item('Dynamics…', 'beat.dynamics', 'D'),
         item('Strum Down', 'beat.strumDown', 'Ctrl+Shift+D'),
         item('Strum Up', 'beat.strumUp', 'Ctrl+Shift+U'),

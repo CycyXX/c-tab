@@ -6,7 +6,8 @@ import { longer, shorter, voiceFill } from '../model/durations';
 import { clampCapo, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
 import { emptyBar, newTrack, type NewTrackOptions } from '../model/factory';
 import { MAX_FRET, placePitches } from '../model/pitch';
-import type { Beat, Dynamic, DurationValue, LyricsVerse, MasterBar, Note, Song, SongMeta, StaffView, Track, Voice } from '../model/types';
+import { withFirstFret } from '../model/chords';
+import type { Beat, ChordShape, Dynamic, DurationValue, LyricsVerse, MasterBar, Note, Song, SongMeta, StaffView, Track, Voice } from '../model/types';
 import {
   deleteMasterBars,
   fillWithRests,
@@ -567,6 +568,52 @@ function setBeatProp<K extends keyof Beat>(label: string, key: K, value: Beat[K]
 
 export const setBeatText = (t: string) => setBeatProp('Text', 'text', t, false);
 export const setChordName = (t: string) => setBeatProp('Chord', 'chord', t, false);
+
+/**
+ * Names the chord on the selected beats (or the cursor beat) and sets the track's diagram for
+ * that name: a shape, null for no diagram, or undefined to keep the one there is. With
+ * writeNotes the shape's notes replace the notes of the cursor beat.
+ */
+export function setChord(name: string, shape: ChordShape | null | undefined, writeNotes = false) {
+  const st = s();
+  const r = selectionRange(st);
+  const { input } = st;
+  name = name.trim();
+  edit(
+    'Chord',
+    (song, c) => {
+      // At the end of the voice: a new beat of the input length, as entering a fret makes.
+      const v = voiceOf(song as Song, c.track, c.bar, c.voice);
+      let added = false;
+      if (!r && name && c.beat >= v.beats.length) {
+        v.beats.push({ duration: input.duration, dots: input.dots || undefined, tuplet: input.tuplet, notes: [] } as Beat);
+        c = { ...c, beat: v.beats.length - 1 };
+        added = true;
+      }
+      forTargetBeats(song, c, r, (b) => {
+        if (name) b.chord = name;
+        else delete b.chord;
+      });
+      const track = song.tracks[c.track];
+      if (!name || track.kind === 'drums' || shape === undefined) {
+        if (added) reflowVoice(song as Song, c.track, c.voice, c.bar);
+        return c;
+      }
+      if (shape && shape.frets.length === track.tuning.length) track.chords = { ...track.chords, [name]: { frets: [...shape.frets], firstFret: shape.firstFret ?? 1 } };
+      else if (shape === null && track.chords?.[name]) {
+        delete track.chords[name];
+        if (!Object.keys(track.chords).length) delete track.chords;
+      }
+      const beat = cursorBeat(song as Song, c) as Draft<Beat> | undefined;
+      if (writeNotes && shape && beat) {
+        beat.notes = shape.frets.flatMap((fret, string) => (fret >= 0 ? [{ string, fret }] : []));
+      }
+      if (added) reflowVoice(song as Song, c.track, c.voice, c.bar);
+      return c;
+    },
+    { keepSelection: true },
+  );
+}
 export const setDynamics = (d: Dynamic | undefined) => setBeatProp('Dynamics', 'dynamics', d, false);
 export const toggleStrum = (dir: 'up' | 'down') => setBeatProp('Strum', 'strum', dir);
 export const togglePick = (dir: 'up' | 'down') => setBeatProp('Pick stroke', 'pick', dir);
@@ -902,6 +949,25 @@ export function retuneTrack(index: number, tuning: number[], tuningName: string 
             lost += before - beat.notes.length;
           }
         }
+    // Diagrams change like the notes do; one that no longer fits the strings is dropped.
+    for (const [name, shape] of Object.entries(track.chords ?? {})) {
+      let frets: number[] | null = shape.frets.length === tuning.length ? [...shape.frets] : null;
+      if (keepPitches) {
+        const played = shape.frets.map((f, s) => ({ f, s })).filter((x) => x.f >= 0);
+        const placed = placePitches(
+          tuning,
+          played.map((x) => old[x.s] + x.f),
+          played.map((x) => (x.s < tuning.length ? x.s : undefined)),
+        );
+        frets = placed.every((p) => p) ? new Array<number>(tuning.length).fill(-1) : null;
+        placed.forEach((p) => {
+          if (p && frets) frets[p.string] = p.fret;
+        });
+      }
+      if (frets) track.chords![name] = withFirstFret(frets);
+      else delete track.chords![name];
+    }
+    if (track.chords && !Object.keys(track.chords).length) delete track.chords;
     return { ...c, string: Math.min(c.string, tuning.length - 1) };
   });
   if (lost) status(`${lost} note(s) could not be kept with the new tuning and were removed`);
