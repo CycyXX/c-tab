@@ -8,6 +8,14 @@ import { selectionRange } from '../editor/selection';
 import { setCursor } from '../editor/commands';
 import type { Song } from '../model/types';
 
+/** Calls both handlers. */
+function chain(a: (() => void) | null | undefined, b: () => void): () => void {
+  return () => {
+    a?.();
+    b();
+  };
+}
+
 function visibleTracks(s: EditorState): number[] {
   return s.view.multiTrack ? s.song.tracks.map((_, i) => i) : [s.cursor.track];
 }
@@ -64,7 +72,17 @@ export function ScoreArea() {
       setState({ renderMs: Math.round(view.lastRenderMs) });
     };
 
-    const render = (s: EditorState) => view.render({ song: s.song, view: s.view, tracks: visibleTracks(s) });
+    /** Track volumes the current MIDI was generated with (its channel volume events). */
+    let midiVolumes: number[] = [];
+    const render = (s: EditorState) => {
+      midiVolumes = s.song.tracks.map((t) => t.volume);
+      view.render({ song: s.song, view: s.view, tracks: visibleTracks(s) });
+    };
+    // The new MIDI carries the volumes itself: drop the live factors set by applyMixer.
+    view.onScoreLoaded = chain(view.onScoreLoaded, () => {
+      const score = view.converted?.score;
+      if (score) view.api.changeTrackVolume(score.tracks, 1);
+    });
     render(getState());
     sendTrackEffects(getState().song.tracks);
 
@@ -86,10 +104,16 @@ export function ScoreArea() {
     function applyMixer(song: Song) {
       const score = view.converted?.score;
       if (!score) return;
+      // A track generated at volume 0 has no level to scale: generate the MIDI again.
+      if (song.tracks.some((t, i) => !(midiVolumes[i] > 0) && t.volume > 0)) {
+        render(getState());
+        return;
+      }
       song.tracks.forEach((t, i) => {
         const at = score.tracks[i];
         if (!at) return;
-        view.api.changeTrackVolume([at], t.volume * 1.25);
+        // A factor on top of the volume already in the MIDI, so it is not applied twice.
+        view.api.changeTrackVolume([at], t.volume / midiVolumes[i]);
         view.api.changeTrackMute([at], t.mute);
         view.api.changeTrackSolo([at], t.solo);
         at.playbackInfo.volume = Math.round(t.volume * 16);

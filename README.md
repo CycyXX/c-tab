@@ -51,7 +51,7 @@ Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several t
 
 ### Files
 - `.ctab` is readable JSON. The song is autosaved every 30 s and offered for recovery after a crash.
-- **Import Guitar Pro** (Ctrl+I): .gp3, .gp4, .gp5, .gpx, .gp
+- **Import Guitar Pro** (Ctrl+I): .gp3, .gp4, .gp5, .gpx, .gp, and MusicXML
 - **Export MIDI**
 - **Print / PDF** (Ctrl+P): the current track or all tracks, portrait or landscape
 
@@ -95,8 +95,11 @@ Press F1 or `?` in the app for the full list.
 | Zoom | Ctrl+= / Ctrl+− / Ctrl+0 |
 
 ## Limitations
-- Grace notes in imported Guitar Pro files are skipped.
-- Editing during playback stops playback.
+- Grace notes in imported Guitar Pro files are skipped. The import tells you how many notes it left out or changed.
+- Staves without tablature (MusicXML, piano, vocals) are imported onto a standard guitar or bass tuning; notes that don't fit are left out.
+- Editing during playback stops playback. Pan changes take effect after the next edit.
+- All drum tracks play on the General MIDI drum channel, so their mute, solo and effects act on all drum tracks together.
+- The reference recording only opens network paths (\servershare) that you picked in C-Tab, not ones a song file points to.
 
 ## Credits
 Rendering, playback and Guitar Pro import use [alphaTab](https://www.alphatab.net/) (MPL-2.0).

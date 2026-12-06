@@ -1,7 +1,7 @@
 import type { Track } from '../../model/types';
 import { trackEffects } from '../../model/instruments';
 import { trackChannels } from '../toAlphaTab';
-import { FX_MESSAGE, type ChannelFx, type ChannelFxList, type FilterSpec } from './dsp';
+import { FX_MESSAGE, FX_PLAYBACK_MESSAGE, type ChannelFx, type ChannelFxList, type FilterSpec } from './dsp';
 
 /**
  * Page side of the track effects: sends each MIDI channel's effect settings to
@@ -12,6 +12,7 @@ import { FX_MESSAGE, type ChannelFx, type ChannelFxList, type FilterSpec } from 
 
 const workers = new Set<Worker>();
 let last: ChannelFxList = [];
+let lastSpeed = 1;
 let installed = false;
 
 export function installWorkerCapture() {
@@ -23,6 +24,7 @@ export function installWorkerCapture() {
       super(url, options);
       workers.add(this);
       if (last.length) this.postMessage({ cmd: FX_MESSAGE, channels: last });
+      if (lastSpeed !== 1) this.postMessage({ cmd: FX_PLAYBACK_MESSAGE, speed: lastSpeed });
     }
     override terminate() {
       workers.delete(this);
@@ -90,4 +92,16 @@ export function sendTrackEffects(tracks: FxTrack[]) {
   if (JSON.stringify(list) === JSON.stringify(last)) return;
   last = list;
   for (const w of workers) w.postMessage({ cmd: FX_MESSAGE, channels: list });
+}
+
+/** Tells the effects the playback speed (delay times follow it). */
+export function sendPlaybackSpeed(speed: number) {
+  if (speed === lastSpeed) return;
+  lastSpeed = speed;
+  for (const w of workers) w.postMessage({ cmd: FX_PLAYBACK_MESSAGE, speed });
+}
+
+/** Clears echoes and reverb tails, so they do not sound on after a stop or a jump. */
+export function resetEffects() {
+  for (const w of workers) w.postMessage({ cmd: FX_PLAYBACK_MESSAGE, reset: true });
 }

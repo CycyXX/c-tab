@@ -53,19 +53,33 @@ const gpPan = (p: number) => Math.round((Math.max(-1, Math.min(1, p)) + 1) * 8);
 /**
  * MIDI channels per track: drums on 9, every other track gets two channels (alphaTab plays
  * bends and vibrato on the second), skipping 9.
+ *
+ * The synthesizer has as many channels as needed, but a MIDI file has only 16. For a file
+ * (`midiFile`), tracks share one channel each when two would not fit (more than 7 tracks),
+ * and beyond 15 tracks channels are reused.
  */
-export function trackChannels(tracks: Pick<Track, 'kind'>[]): { primary: number; secondary: number }[] {
-  let next = 0;
+export function trackChannels(tracks: Pick<Track, 'kind'>[], midiFile = false): { primary: number; secondary: number }[] {
+  const melodic = tracks.filter((t) => t.kind !== 'drums').length;
+  const single = midiFile && melodic * 2 > 15;
+  let slot = 0;
+  // Slots 0, 1, 2… become channels 0–8, 10, 11… (9 is the drum channel).
+  const take = () => {
+    const s = midiFile ? slot++ % 15 : slot++;
+    return s < 9 ? s : s + 1;
+  };
   return tracks.map((t) => {
     if (t.kind === 'drums') return { primary: 9, secondary: 9 };
-    if (next === 9) next++;
-    const primary = next++;
-    if (next === 9) next++;
-    return { primary, secondary: next++ };
+    const primary = take();
+    return { primary, secondary: single ? primary : take() };
   });
 }
 
-export function toAlphaTab(song: Song, settings: Settings): ConvertedScore {
+export interface ConvertOptions {
+  /** Converting for a Standard MIDI File (16 channels). */
+  midiFile?: boolean;
+}
+
+export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions = {}): ConvertedScore {
   const score = new model.Score();
   score.title = song.meta.title;
   score.subTitle = song.meta.subtitle;
@@ -103,7 +117,7 @@ export function toAlphaTab(song: Song, settings: Settings): ConvertedScore {
   const refOf = new Map<model.Beat, BeatRef>();
   const beatsOf: model.Beat[][][][] = [];
   const barsOf: model.Bar[][] = [];
-  const channels = trackChannels(song.tracks);
+  const channels = trackChannels(song.tracks, opts.midiFile);
 
   const lineBreaks = new Set<number>();
   song.masterBars.forEach((mb, i) => {
@@ -306,7 +320,8 @@ function applyNoteEffects(an: model.Note, note: Note, track: Track) {
   if (note.letRing) an.isLetRing = true;
   if (note.tap) an.isLeftHandTapped = true;
   if (note.trill !== undefined && track.kind !== 'drums') {
-    an.trillValue = track.tuning[note.string] + note.trill;
+    // alphaTab's trill value is a pitch that includes the capo (trillFret = value - capo - tuning).
+    an.trillValue = track.tuning[note.string] + track.capo + note.trill;
     an.trillSpeed = model.Duration.Sixteenth;
   }
 }

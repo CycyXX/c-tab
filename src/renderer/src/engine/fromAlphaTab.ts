@@ -2,13 +2,28 @@ import { model, importer, type Settings } from '@coderline/alphatab';
 import { emptyMeta, newId } from '../model/factory';
 import { DRUM_LANES, TRACK_COLORS } from '../model/instruments';
 import { findPresetName } from '../model/tunings';
+import { placePitches } from '../model/pitch';
 import type { Bar, Beat, Bend, BendKind, Dynamic, DurationValue, MasterBar, Note, Song, Track, TrackKind } from '../model/types';
 
-/** Imports Guitar Pro (3-7), MusicXML and other formats alphaTab can read. */
-export function importScoreBytes(data: Uint8Array, settings: Settings): Song {
+/**
+ * Imports Guitar Pro (3-7), MusicXML and other formats alphaTab can read. What could not be
+ * imported is described in `warnings`.
+ */
+export function importScoreBytes(data: Uint8Array, settings: Settings, warnings: string[] = []): Song {
   const score = importer.ScoreLoader.loadScoreFromBytes(data, settings);
-  return fromAlphaTab(score);
+  return fromAlphaTab(score, warnings);
 }
+
+/** Counts of things the import had to leave out or change. */
+interface ImportLosses {
+  grace: number;
+  shortened: number;
+  unplaced: number;
+}
+
+/** Strings used for staves without tablature (notation only), highest first. */
+const GUITAR_STRINGS = [64, 59, 55, 50, 45, 40];
+const BASS_STRINGS = [43, 38, 33, 28];
 
 const DURATION_MAP: Record<number, DurationValue> = { 1: 1, 2: 2, 4: 4, 8: 8, 16: 16, 32: 32, 64: 64, 128: 64, 256: 64, [-2]: 1, [-4]: 1 };
 
@@ -39,7 +54,7 @@ function toHex(c: model.Color | null | undefined, fallback: string): string {
   return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
 }
 
-export function fromAlphaTab(score: model.Score): Song {
+export function fromAlphaTab(score: model.Score, warnings: string[] = []): Song {
   const meta = {
     ...emptyMeta(),
     title: score.title || 'Untitled',
@@ -87,20 +102,36 @@ export function fromAlphaTab(score: model.Score): Song {
     if (i > 0 && i < masterBars.length) masterBars[i].lineBreak = true;
   });
 
-  const tracks: Track[] = score.tracks.map((t, ti) => convertTrack(t, ti, masterBars.length));
+  const losses: ImportLosses = { grace: 0, shortened: 0, unplaced: 0 };
+  const tracks: Track[] = score.tracks.map((t, ti) => convertTrack(t, ti, masterBars.length, losses));
+  if (losses.grace) warnings.push(`${losses.grace} grace note${losses.grace > 1 ? 's were' : ' was'} left out.`);
+  if (losses.shortened)
+    warnings.push(`${losses.shortened} note${losses.shortened > 1 ? 's' : ''} shorter than a 64th or longer than a whole note changed length.`);
+  if (losses.unplaced)
+    warnings.push(`${losses.unplaced} note${losses.unplaced > 1 ? 's' : ''} from notation-only staves did not fit on the strings.`);
   return { format: 'ctab', version: 1, meta, tempo, masterBars, tracks };
 }
 
-function convertTrack(t: model.Track, index: number, barCount: number): Track {
+function convertTrack(t: model.Track, index: number, barCount: number, losses: ImportLosses): Track {
   const staff = t.staves[0];
   const info = t.playbackInfo;
   const drums = staff.isPercussion;
+  // A notation-only staff (MusicXML, piano, vocals): its notes are placed on strings by pitch.
+  const notationOnly = !drums && staff.tuning.length === 0;
   let kind: TrackKind = 'guitar';
   if (drums) kind = 'drums';
-  else if ((info.program >= 32 && info.program <= 39) || (staff.tuning.length <= 6 && Math.min(...staff.tuning) < 35 && staff.tuning.length > 0))
+  else if (
+    (info.program >= 32 && info.program <= 39) ||
+    (notationOnly && staff.bars[0]?.clef === model.Clef.F4) ||
+    (staff.tuning.length <= 6 && Math.min(...staff.tuning) < 35 && staff.tuning.length > 0)
+  )
     kind = 'bass';
 
-  const tuning = drums ? DRUM_LANES.map((l) => l.id) : [...staff.tuning];
+  const tuning = drums
+    ? DRUM_LANES.map((l) => l.id)
+    : notationOnly
+      ? [...(kind === 'bass' ? BASS_STRINGS : GUITAR_STRINGS)]
+      : [...staff.tuning];
   const n = tuning.length;
   const track: Track = {
     id: newId(),
@@ -119,7 +150,8 @@ function convertTrack(t: model.Track, index: number, barCount: number): Track {
     bars: [],
   };
 
-  let lastDyn: model.DynamicValue | null = null;
+  // Beats play forte unless marked otherwise, so a different first dynamic is kept.
+  let lastDyn: model.DynamicValue = model.DynamicValue.F;
   for (let bi = 0; bi < barCount; bi++) {
     const ab = staff.bars[bi];
     const bar: Bar = { voices: [{ beats: [] }] };
@@ -127,10 +159,15 @@ function convertTrack(t: model.Track, index: number, barCount: number): Track {
       ab.voices.slice(0, 2).forEach((v, vi) => {
         const beats: Beat[] = [];
         for (const b of v.beats) {
-          if (b.isEmpty || b.graceType !== model.GraceType.None) continue;
-          const beat = convertBeat(b, track, n, drums);
+          if (b.isEmpty) continue;
+          if (b.graceType !== model.GraceType.None) {
+            losses.grace++;
+            continue;
+          }
+          if (DURATION_MAP[b.duration] !== (b.duration as number)) losses.shortened++;
+          const beat = convertBeat(b, track, n, drums, notationOnly, losses);
           if (b.dynamics !== lastDyn) {
-            if (lastDyn !== null && DYN[b.dynamics]) beat.dynamics = DYN[b.dynamics];
+            if (DYN[b.dynamics]) beat.dynamics = DYN[b.dynamics];
             lastDyn = b.dynamics;
           }
           beats.push(beat);
@@ -143,7 +180,7 @@ function convertTrack(t: model.Track, index: number, barCount: number): Track {
   return track;
 }
 
-function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean): Beat {
+function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean, notationOnly: boolean, losses: ImportLosses): Beat {
   const beat: Beat = { duration: DURATION_MAP[b.duration] ?? 4, notes: [] };
   if (b.dots) beat.dots = Math.min(2, b.dots) as 1 | 2;
   if (b.tupletNumerator > 1 && b.tupletDenominator > 0 && b.tupletNumerator !== b.tupletDenominator)
@@ -162,7 +199,8 @@ function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean): Be
   const trem = b.tremoloSpeed as number | null;
   if (trem === 8 || trem === 16 || trem === 32) beat.tremolo = trem;
 
-  for (const an of b.notes) {
+  const placed = notationOnly ? placePitches(track.tuning, b.notes.map((an) => an.realValue), [], 5, 24) : null;
+  for (const [ni, an] of b.notes.entries()) {
     let note: Note;
     if (drums) {
       const art = an.beat.voice.bar.staff.track.percussionArticulations[an.percussionArticulation];
@@ -174,6 +212,13 @@ function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean): Be
       }
       if (beat.notes.some((x) => x.string === lane)) continue;
       note = { string: lane, fret: 0 };
+    } else if (placed) {
+      const p = placed[ni];
+      if (!p) {
+        losses.unplaced++;
+        continue;
+      }
+      note = { string: p.string, fret: p.fret };
     } else {
       if (an.string < 1 || an.string > n) continue;
       note = { string: n - an.string, fret: Math.max(0, an.fret) };
@@ -223,7 +268,7 @@ function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean): Be
     if (an.isPalmMute || b.isPalmMute) note.palmMute = true;
     if (an.isLetRing || b.isLetRing) note.letRing = true;
     if (an.isLeftHandTapped) note.tap = true;
-    if (an.isTrill && !drums) note.trill = an.trillValue - track.tuning[note.string];
+    if (an.isTrill && !drums && !placed) note.trill = an.trillFret;
     beat.notes.push(note);
   }
   beat.notes.sort((a, c) => a.string - c.string);

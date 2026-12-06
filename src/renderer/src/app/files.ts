@@ -49,9 +49,11 @@ export function openBytes(path: string, data: Uint8Array) {
       replaceDocument(parseSong(decoder.decode(data)), path);
       void bridge().addRecentFile(path);
     } else {
-      const song = importScoreBytes(data, new Settings());
+      const warnings: string[] = [];
+      const song = importScoreBytes(data, new Settings(), warnings);
       replaceDocument(song, null);
       setState({ status: `Imported ${path}` });
+      if (warnings.length) window.alert(`Imported with changes:\n\n${warnings.join('\n')}`);
     }
   } catch (e) {
     window.alert(`Could not open the file:\n${(e as Error).message}`);

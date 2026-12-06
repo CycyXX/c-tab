@@ -348,3 +348,32 @@ describe('batch 1 regressions', () => {
     expect(beats()).toBe('4:0/3');
   });
 });
+
+describe('import (batch 2)', () => {
+  it('keeps the first dynamic of a Guitar Pro file', () => {
+    cmd.setFret(5);
+    const song = structuredClone(getState().song);
+    song.tracks[0].bars[0].voices[0].beats[0].dynamics = 'pp';
+    const settings = new Settings();
+    const gp = new exporter.Gp7Exporter().export(toAlphaTab(song, settings).score, settings);
+    const back = importScoreBytes(gp, settings);
+    expect(back.tracks[0].bars[0].voices[0].beats[0].dynamics).toBe('pp');
+  });
+
+  it('places the notes of a notation-only MusicXML staff on strings and reports what it left out', () => {
+    const note = (step: string, octave: number, extra = '') =>
+      `<note>${extra}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><type>quarter</type></note>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Melody</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+${note('E', 4)}${note('G', 4)}${note('C', 1)}${note('A', 3)}</measure></part></score-partwise>`;
+    const warnings: string[] = [];
+    const song = importScoreBytes(new TextEncoder().encode(xml), new Settings(), warnings);
+    const t = song.tracks[0];
+    expect(t.tuning.length).toBe(6);
+    const pitches = t.bars[0].voices[0].beats.map((b) => b.notes.map((n) => t.tuning[n.string] + n.fret));
+    // E4 = 64, G4 = 67, C1 is below a guitar, A3 = 57.
+    expect(pitches).toEqual([[64], [67], [], [57]]);
+    expect(warnings.join()).toMatch(/1 note .* did not fit/);
+  });
+});

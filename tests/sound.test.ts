@@ -459,3 +459,87 @@ describe('SoundFont attenuation correction', () => {
     expect(dv.getInt16(igen + 2, true)).toBe(80);
   });
 });
+
+describe('batch 2 regressions', () => {
+  const SR = 44100;
+  const FRAMES = 64;
+
+  it('fits a MIDI file into 16 channels with many tracks, keeping 9 for drums', () => {
+    const kinds = [...Array.from({ length: 9 }, () => ({ kind: 'guitar' as const })), { kind: 'drums' as const }];
+    const file = trackChannels(kinds, true);
+    const melodic = file.slice(0, 9).map((c) => c.primary);
+    expect(new Set(melodic).size).toBe(9); // no two tracks share a channel
+    expect(file.flatMap((c) => [c.primary, c.secondary]).every((c) => c >= 0 && c <= 15)).toBe(true);
+    expect(melodic).not.toContain(9);
+    expect(file[9]).toEqual({ primary: 9, secondary: 9 });
+    // Up to 7 tracks still get their second channel for bends.
+    const seven = trackChannels(Array.from({ length: 7 }, () => ({ kind: 'guitar' as const })), true);
+    expect(new Set(seven.flatMap((c) => [c.primary, c.secondary])).size).toBe(14);
+  });
+
+  it('keeps the trill fret when the track has a capo', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 1);
+    song.tracks[0].capo = 2;
+    song.tracks[0].bars[0].voices[0].beats = [{ duration: 4, notes: [{ string: 1, fret: 3, trill: 5 }] }];
+    const { score } = toAlphaTab(song, new Settings());
+    expect(score.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].trillFret).toBe(5);
+  });
+
+  it('builds stable filters from broken EQ values', () => {
+    for (const spec of [
+      { type: 'highshelf' as const, freq: Number.NaN, gain: Number.NaN, q: Number.NaN },
+      { type: 'peaking' as const, freq: -100, gain: 1e9, q: 0 },
+    ]) {
+      const buf = Float32Array.from({ length: 512 }, (_, i) => Math.sin(i * 0.1));
+      new FilterChain([spec], SR).process(buf, 256);
+      expect(buf.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('plays the delay at the tempo the song is heard at', () => {
+    const echoAt = (speed: number) => {
+      const m = new FxMixer(SR);
+      m.speed = speed;
+      m.setChannels([[0, { reverb: 0, delay: 1, delayBeats: 0.5, filters: [] }]]);
+      const out = new Float32Array(1000 * FRAMES * 2);
+      for (let b = 0; b < 1000; b++) {
+        if (b === 0) m.target(0, FRAMES).fill(0.5);
+        m.mix(out, b * FRAMES * 2, FRAMES, 120);
+      }
+      return out.findIndex((v, i) => i > FRAMES * 2 && v !== 0) / 2 / SR;
+    };
+    expect(echoAt(1)).toBeCloseTo(0.25, 2);
+    expect(echoAt(0.5)).toBeCloseTo(0.5, 2);
+  });
+
+  it('clears echoes and reverb tails on reset', () => {
+    const m = new FxMixer(SR);
+    m.setChannels([[0, { reverb: 1, delay: 1, delayBeats: 0.5, filters: [] }]]);
+    const out = new Float32Array(200 * FRAMES * 2);
+    for (let b = 0; b < 4; b++) {
+      m.target(0, FRAMES).fill(0.5);
+      m.mix(out, b * FRAMES * 2, FRAMES, 120);
+    }
+    m.reset();
+    for (let b = 4; b < 200; b++) m.mix(out, b * FRAMES * 2, FRAMES, 120);
+    expect(out.slice(4 * FRAMES * 2).every((v) => v === 0)).toBe(true);
+  });
+
+  it('doubles with one copy on the right at any amount, not the original plus a copy', () => {
+    const m = new FxMixer(SR);
+    m.setChannels([[0, { reverb: 0, delay: 0, delayBeats: 0.75, filters: [], double: 0.5, seed: 0 }]]);
+    const out = new Float32Array(40 * FRAMES * 2);
+    for (let b = 0; b < 40; b++) {
+      if (b === 0) m.target(0, FRAMES).set(Float32Array.from({ length: FRAMES * 2 }, (_, i) => (i < 2 ? 1 : 0)));
+      m.mix(out, b * FRAMES * 2, FRAMES, 120);
+    }
+    const right = Array.from(out.filter((_, i) => i % 2 === 1));
+    const peaks = right.filter((v) => Math.abs(v) > 0.2).length;
+    expect(right[0]).toBeLessThan(0.2); // the dry click is not on the right side
+    expect(peaks).toBeGreaterThan(0);
+    expect(peaks).toBeLessThanOrEqual(2); // one (interpolated) copy
+    const at = right.findIndex((v) => Math.abs(v) > 0.2) / SR;
+    expect(at).toBeGreaterThan(0.008); // about half the full 22 ms
+    expect(at).toBeLessThan(0.014);
+  });
+});

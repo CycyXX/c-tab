@@ -5,6 +5,10 @@
 
 /** Message the page posts to the synthesizer worker with the effect settings per MIDI channel. */
 export const FX_MESSAGE = 'ctab.synthFx';
+/** Message with the playback speed (delay times follow it) and/or a request to clear effect tails. */
+export const FX_PLAYBACK_MESSAGE = 'ctab.synthFxPlayback';
+
+const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
 
 export type FilterType = 'lowshelf' | 'highshelf' | 'peaking' | 'lowpass';
 
@@ -38,11 +42,14 @@ export type ChannelFxList = [channel: number, fx: ChannelFx][];
 
 /** Coefficients after Robert Bristow-Johnson's Audio EQ Cookbook, normalized by a0. */
 export function biquadCoefficients(f: FilterSpec, sampleRate: number): [number, number, number, number, number] {
-  const w0 = (2 * Math.PI * Math.min(f.freq, sampleRate * 0.45)) / sampleRate;
+  // Out-of-range or broken values (e.g. a hand-edited song) must not make the filter unstable.
+  const freq = Math.max(10, Math.min(finite(f.freq, 1000), sampleRate * 0.45));
+  const gain = Math.max(-36, Math.min(36, finite(f.gain, 0)));
+  const w0 = (2 * Math.PI * freq) / sampleRate;
   const cos = Math.cos(w0);
   const sin = Math.sin(w0);
-  const A = Math.pow(10, f.gain / 40);
-  const alpha = sin / (2 * Math.max(0.1, f.q));
+  const A = Math.pow(10, gain / 40);
+  const alpha = sin / (2 * Math.max(0.1, finite(f.q, 0.707)));
   let b0: number, b1: number, b2: number, a0: number, a1: number, a2: number;
   switch (f.type) {
     case 'peaking':
@@ -128,6 +135,11 @@ export class FilterChain {
         st[o + 2] = y1;
         st[o + 3] = y2;
       }
+    }
+    // A NaN would otherwise stay in the state for good: start again from rest.
+    if (!st.every(Number.isFinite)) {
+      this.reset();
+      buf.fill(0, 0, frames * 2);
     }
   }
 }
@@ -293,6 +305,9 @@ export class PingPongDelay {
  * behind and drifts slowly, so its timing (and, very slightly, its pitch: at most about
  * 6 cents) never quite matches the left side, like a second take panned to the other side.
  * It works on the channel's own sound, so mute, solo, volume and pan still apply.
+ *
+ * The amount scales how far the copy lags and drifts. The right side is always the copy alone:
+ * mixing it with the original would add the two a few ms apart, which sounds like a flanger.
  */
 export class Doubler {
   private readonly buf: Float32Array;
@@ -322,16 +337,16 @@ export class Doubler {
   process(s: Float32Array, frames: number, amount: number, hasInput: boolean, time: number) {
     const size = this.buf.length;
     const sr = this.sampleRate;
-    const dry = 1 - amount;
+    const depth = Math.max(0, Math.min(1, amount));
     for (let i = 0; i < frames; i++) {
       const x = s[i * 2 + 1];
       this.buf[this.idx] = x;
-      let rp = this.idx - this.delayAt(time + i / sr) * sr;
+      let rp = this.idx - depth * this.delayAt(time + i / sr) * sr;
       if (rp < 0) rp += size;
       const i0 = Math.floor(rp);
       const frac = rp - i0;
       const y = this.buf[i0] * (1 - frac) + this.buf[i0 + 1 === size ? 0 : i0 + 1] * frac;
-      s[i * 2 + 1] = x * dry + y * amount;
+      s[i * 2 + 1] = y;
       if (++this.idx >= size) this.idx = 0;
     }
     this.tail = hasInput ? size : Math.max(0, this.tail - frames);
@@ -349,7 +364,7 @@ export class FxMixer {
   private readonly scratch = new Map<number, Float32Array>();
   private readonly used = new Set<number>();
   private readonly delays = new Map<number, PingPongDelay>();
-  private readonly reverb: Reverb;
+  private reverb: Reverb;
   private readonly filters = new Map<number, { key: string; chain: FilterChain }>();
   private send = new Float32Array(0);
   private anyReverb = false;
@@ -366,9 +381,23 @@ export class FxMixer {
     this.reverb = new Reverb(sampleRate);
   }
 
+  /** Playback speed (1 = 100 %): delay times follow the tempo the song is heard at. */
+  speed = 1;
+
+  /** Clears every echo, reverb tail and filter state (after a stop or a jump in the song). */
+  reset() {
+    this.delays.clear();
+    this.doublers.clear();
+    this.reverb = new Reverb(this.sampleRate);
+    for (const f of this.filters.values()) f.chain.reset();
+  }
+
   setChannels(list: ChannelFxList) {
     this.fx = new Map(list);
+    const hadReverb = this.anyReverb;
     this.anyReverb = list.some(([, f]) => f.reverb > 0);
+    // A reverb switched off and on again starts empty, not with the tail it stopped on.
+    if (this.anyReverb && !hadReverb) this.reverb = new Reverb(this.sampleRate);
     this.anyDelay = list.some(([, f]) => f.delay > 0);
     this.anyFilter = list.some(([, f]) => f.filters?.length > 0);
     this.anyDouble = list.some(([, f]) => (f.double ?? 0) > 0);
@@ -436,7 +465,8 @@ export class FxMixer {
     }
 
     if (this.anyDelay) {
-      const beat = 60 / (bpm > 0 ? bpm : 120);
+      const heard = (bpm > 0 ? bpm : 120) * (this.speed > 0 ? this.speed : 1);
+      const beat = 60 / heard;
       for (const [ch, f] of this.fx) {
         if (f.delay <= 0) continue;
         let d = this.delays.get(ch);

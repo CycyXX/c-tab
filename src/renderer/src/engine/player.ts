@@ -7,6 +7,7 @@ import type { ScoreView } from './scoreView';
 import { barSpans, humanizeMidi, isHumanizeEnabled } from './humanize';
 import { letRingMidi } from './letRing';
 import { letsRing } from '../model/instruments';
+import { resetEffects, sendPlaybackSpeed } from './fx/bridge';
 
 /**
  * Playback: wraps alphaTab's synthesizer and keeps an optional reference recording
@@ -18,7 +19,10 @@ export class Player {
   /** 0 = only tab, 1 = only recording. */
   private mix = 0.5;
   private referenceEnabled = false;
-  private syncTimer = 0;
+  /** The recording is playing along (after the count-in and its start). */
+  private referenceStarted = false;
+  /** Song position when playback started, to tell when the count-in is over. */
+  private playStart = 0;
   /** Play requested while the MIDI was being regenerated after an edit. */
   private pendingPlay: (() => void) | null = null;
   /** Note just entered, played once the re-rendered score has reached the synthesizer. */
@@ -33,13 +37,18 @@ export class Player {
       setPlay({ playing });
       if (playing && getState().status === 'Preparing playback…') setState({ status: 'Playing' });
       if (playing) this.startReference();
-      else this.audio?.pause();
+      else {
+        this.stopReference();
+        // Echoes and reverb of the old position must not sound when playback starts again.
+        resetEffects();
+      }
     });
     api.playerPositionChanged.on((e) => {
       setPlay({ time: e.currentTime / 1000, endTime: e.endTime / 1000 });
-      if (e.isSeek) this.syncReference(true);
+      if (e.isSeek) resetEffects();
+      this.syncReference(e.isSeek);
     });
-    api.playerFinished.on(() => this.audio?.pause());
+    api.playerFinished.on(() => this.stopReference());
     // Fired with the generated MIDI before it reaches the synthesizer.
     api.midiLoad.on((file) => {
       const score = api.score;
@@ -107,6 +116,7 @@ export class Player {
     this.api.metronomeVolume = play.metronome ? 1 : 0;
     this.api.countInVolume = play.countIn ? 1 : 0;
     this.api.playbackSpeed = play.speed;
+    sendPlaybackSpeed(play.speed);
     this.api.isLooping = play.loop;
     if (this.audio) this.audio.playbackRate = play.speed;
     this.applyMix();
@@ -230,36 +240,75 @@ export class Player {
     if (this.audio) this.audio.volume = Math.min(1, refGain * (getState().song.reference?.volume ?? 1));
   }
 
+  /** Position in the song (seconds at 100 % speed). */
+  private songSeconds(): number {
+    // alphaTab's timePosition is playing time, which runs slower at lower speeds.
+    return (this.api.timePosition * this.api.playbackSpeed) / 1000;
+  }
+
+  /** Where the recording should be (seconds) for the current song position. */
   private referenceTime(): number {
     const offset = (getState().song.reference?.offsetMs ?? 0) / 1000;
-    return offset + this.api.timePosition / 1000;
+    return offset + this.songSeconds();
   }
 
   private startReference() {
-    if (!this.audio || !this.referenceEnabled) return;
-    this.syncReference(true);
-    void this.audio.play().catch(() => undefined);
-    clearInterval(this.syncTimer);
-    this.syncTimer = window.setInterval(() => this.syncReference(false), 1000);
+    const a = this.audio;
+    if (!a || !this.referenceEnabled) return;
+    // The recording waits until the song really moves: not during the count-in.
+    this.referenceStarted = false;
+    this.playStart = this.songSeconds();
+    a.pause();
+    a.currentTime = Math.max(0, this.referenceTime());
   }
 
-  private syncReference(force: boolean) {
+  private stopReference() {
+    this.referenceStarted = false;
+    this.audio?.pause();
+  }
+
+  /** Keeps the recording on the song position; called with every position update. */
+  private syncReference(seek: boolean) {
     const a = this.audio;
-    if (!a) return;
-    if (this.api.playerState !== alphaTab.synth.PlayerState.Playing) {
-      clearInterval(this.syncTimer);
-      if (force) a.currentTime = Math.max(0, this.referenceTime());
-      return;
-    }
+    if (!a || !this.referenceEnabled) return;
+    const speed = getState().play.speed;
     const want = this.referenceTime();
-    if (want < 0) {
-      a.pause();
+    if (this.api.playerState !== alphaTab.synth.PlayerState.Playing) {
+      if (seek) a.currentTime = Math.max(0, want);
       return;
     }
-    if (force || Math.abs(a.currentTime - want) > 0.08) a.currentTime = want;
-    if (a.paused) void a.play().catch(() => undefined);
+    if (!this.referenceStarted) {
+      // The start position may arrive after the play event.
+      if (seek) {
+        this.playStart = this.songSeconds();
+        a.currentTime = Math.max(0, want);
+        return;
+      }
+      // Count-in, or the recording starts later than bar 1 (negative offset).
+      if (this.songSeconds() === this.playStart || want < 0) return;
+      this.referenceStarted = true;
+      a.currentTime = want;
+      a.playbackRate = speed;
+      void a.play().catch(() => undefined);
+      return;
+    }
+    const drift = a.currentTime - want;
+    if (seek || Math.abs(drift) > MAX_DRIFT_S) {
+      a.currentTime = Math.max(0, want);
+      a.playbackRate = speed;
+      if (a.paused) void a.play().catch(() => undefined);
+      return;
+    }
+    // Small drift: play the recording slightly faster or slower until it catches up, which
+    // is inaudible, instead of jumping.
+    const nudge = Math.max(-0.03, Math.min(0.03, drift * 0.5));
+    const rate = speed * (1 - nudge);
+    if (Math.abs(a.playbackRate - rate) > 0.002) a.playbackRate = rate;
   }
 }
+
+/** Larger drift than this (seconds) is corrected with a jump. */
+const MAX_DRIFT_S = 0.25;
 
 function setPlay(p: Partial<ReturnType<typeof getState>['play']>) {
   setState({ play: { ...getState().play, ...p } });

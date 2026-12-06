@@ -1,5 +1,5 @@
 import type * as AlphaTab from '@coderline/alphatab';
-import { FX_MESSAGE, FxMixer, type ChannelFxList } from './dsp';
+import { FX_MESSAGE, FX_PLAYBACK_MESSAGE, FxMixer, type ChannelFxList } from './dsp';
 
 /**
  * Runs in alphaTab's synthesizer worker (see the `ctab-synth-fx` plugin in electron.vite.config.ts,
@@ -30,6 +30,7 @@ interface Voice {
 }
 
 let channels: ChannelFxList = [];
+let speed = 1;
 const mixers = new Map<Synth, FxMixer>();
 /** Diagnostics, readable in the worker's console: whether the patch is in and how much it mixed. */
 const status = { installed: false, mixedBlocks: 0, channels: 0 };
@@ -40,6 +41,7 @@ function mixerFor(synth: Synth): FxMixer {
   if (!m) {
     m = new FxMixer(synth.outSampleRate || 44100);
     m.setChannels(channels);
+    m.speed = speed;
     mixers.set(synth, m);
   }
   return m;
@@ -102,7 +104,15 @@ export function installSynthFx(alphaTab: typeof AlphaTab) {
     };
 
     self.addEventListener('message', (e: MessageEvent) => {
-      const data = e.data as { cmd?: string; channels?: ChannelFxList } | null;
+      const data = e.data as { cmd?: string; channels?: ChannelFxList; speed?: number; reset?: boolean } | null;
+      if (data?.cmd === FX_PLAYBACK_MESSAGE) {
+        if (typeof data.speed === 'number' && data.speed > 0) speed = data.speed;
+        for (const m of mixers.values()) {
+          m.speed = speed;
+          if (data.reset) m.reset();
+        }
+        return;
+      }
       if (data?.cmd !== FX_MESSAGE || !Array.isArray(data.channels)) return;
       channels = data.channels;
       status.channels = channels.length;

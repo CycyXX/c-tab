@@ -4,6 +4,7 @@ import { basename, dirname, join, normalize, extname, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import type { FileKind, OpenedFile, PdfOptions, SaveRequest } from '../shared/ipc';
 import { buildMenu } from './menu';
+import { MAX_READ_BYTES, PathPolicy } from './paths';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -40,6 +41,8 @@ const settingsPath = () => join(userData(), 'settings.json');
 const autosavePath = () => join(userData(), 'autosave.ctab');
 
 let win: BrowserWindow | null = null;
+/** Paths the user chose; see paths.ts. */
+const paths = new PathPolicy();
 let dirty = false;
 let allowClose = false;
 
@@ -73,7 +76,9 @@ async function writeSettings(s: Record<string, unknown>) {
 
 function recentFiles(): string[] {
   const r = readSettings().recentFiles;
-  return Array.isArray(r) ? (r as string[]).filter((p) => existsSync(p)) : [];
+  const list = Array.isArray(r) ? (r as unknown[]).filter((p): p is string => typeof p === 'string' && existsSync(p)) : [];
+  list.forEach((p) => paths.approve(p));
+  return list;
 }
 
 function refreshMenu() {
@@ -81,6 +86,8 @@ function refreshMenu() {
 }
 
 async function readOpened(path: string): Promise<OpenedFile> {
+  const { size } = await fs.stat(path);
+  if (size > MAX_READ_BYTES) throw new Error(`${basename(path)} is too large (${Math.round(size / 1048576)} MB).`);
   const buf = await fs.readFile(path);
   return { path, name: basename(path), data: new Uint8Array(buf) };
 }
@@ -102,6 +109,14 @@ function createWindow() {
   });
   refreshMenu();
   win.once('ready-to-show', () => win?.show());
+
+  // The window only ever shows C-Tab itself: no pop-ups, and no navigating away (a file
+  // dropped outside the drop handler would otherwise replace the app and lose the song).
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const home = process.env.ELECTRON_RENDERER_URL ?? 'app://ctab/';
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(home)) e.preventDefault();
+  });
 
   win.on('close', (e) => {
     if (allowClose) return;
@@ -176,10 +191,16 @@ function registerIpc() {
       filters: [...FILTERS[kind], ...FILTERS.any],
     });
     if (r.canceled || !r.filePaths[0]) return null;
+    paths.approve(r.filePaths[0]);
     return readOpened(r.filePaths[0]);
   });
 
   ipcMain.handle('file:read', async (_e, path: string) => {
+    const refusal = paths.readRefusal(path);
+    if (refusal) {
+      console.warn(`[C-Tab] Not reading ${String(path)}: ${refusal}`);
+      return null;
+    }
     try {
       return await readOpened(path);
     } catch {
@@ -188,8 +209,12 @@ function registerIpc() {
   });
 
   ipcMain.handle('file:save', async (_e, req: SaveRequest) => {
+    if (!FILTERS[req.kind]) throw new Error('Unknown file type.');
     let path = req.path;
-    if (!path) {
+    if (path) {
+      const refusal = paths.writeRefusal(path, FILTERS[req.kind][0].extensions);
+      if (refusal) throw new Error(`C-Tab does not write to ${path}: it is ${refusal}.`);
+    } else {
       const r = await dialog.showSaveDialog(win!, {
         defaultPath: req.suggestedName,
         filters: FILTERS[req.kind],
@@ -198,6 +223,7 @@ function registerIpc() {
       path = r.filePath;
       const want = FILTERS[req.kind][0]?.extensions[0];
       if (want && want !== '*' && !extname(path)) path += '.' + want;
+      paths.approve(path);
     }
     const data = typeof req.data === 'string' ? req.data : Buffer.from(req.data);
     await writeAtomic(path, data);
@@ -253,6 +279,8 @@ function registerIpc() {
 
   ipcMain.handle('recent:get', () => recentFiles());
   ipcMain.handle('recent:add', async (_e, path: string) => {
+    // Only files the user really opened or saved go into the list (it approves network paths).
+    if (typeof path !== 'string' || paths.readRefusal(path) || !existsSync(path)) return;
     const s = readSettings();
     const list = [path, ...recentFiles().filter((p) => p !== path)].slice(0, 10);
     await writeSettings({ ...s, recentFiles: list });
@@ -269,7 +297,10 @@ const OPENABLE = new Set(['.ctab', '.gp', '.gpx', '.gp5', '.gp4', '.gp3', '.gtp'
 
 function fileArg(argv: string[]): string | null {
   for (const a of argv.slice(1)) {
-    if (!a.startsWith('-') && OPENABLE.has(extname(a).toLowerCase()) && existsSync(a)) return a;
+    if (!a.startsWith('-') && OPENABLE.has(extname(a).toLowerCase()) && existsSync(a)) {
+      paths.approve(a);
+      return a;
+    }
   }
   return null;
 }
@@ -277,6 +308,25 @@ function fileArg(argv: string[]): string | null {
 function openInWindow(path: string) {
   win?.webContents.send('menu', 'file.openPath', path);
 }
+
+/**
+ * Content Security Policy of the built app (the dev server's hot reload needs inline scripts,
+ * so it only applies to app://). Scripts, workers and worklets come from the app itself; blob:
+ * is for the reference recording and alphaTab's generated audio.
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' blob: data:",
+  "connect-src 'self' blob: data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
 
 /** A file handed over by a second launch before the window existed. */
 let pendingFile: string | null = null;
@@ -295,7 +345,7 @@ function start() {
 
   app.whenReady().then(() => {
     const root = normalize(join(here, '../renderer'));
-    protocol.handle('app', (req) => {
+    protocol.handle('app', async (req) => {
       let file: string;
       try {
         file = normalize(join(root, decodeURIComponent(new URL(req.url).pathname)));
@@ -303,8 +353,16 @@ function start() {
         return new Response('Bad request', { status: 400 });
       }
       if (!file.startsWith(root + sep)) return new Response('Forbidden', { status: 403 });
-      return net.fetch(pathToFileURL(file).toString());
+      const res = await net.fetch(pathToFileURL(file).toString());
+      if (!file.endsWith('.html')) return res;
+      const headers = new Headers(res.headers);
+      headers.set('Content-Security-Policy', CSP);
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
     });
+    // The SoundFont chosen in Preferences (picked in a dialog in an earlier session).
+    const app_ = readSettings().app as Record<string, unknown> | undefined;
+    if (typeof app_?.soundFont === 'string') paths.approve(app_.soundFont);
+    recentFiles();
     registerIpc();
     createWindow();
   });
