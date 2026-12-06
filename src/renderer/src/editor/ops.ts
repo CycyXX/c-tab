@@ -28,15 +28,20 @@ export function ensureBarCount(song: Song, count: number) {
 export function deleteMasterBars(song: Song, index: number, count = 1) {
   const n = Math.min(count, song.masterBars.length - index);
   if (n <= 0) return;
-  // Keep at least one bar in the song.
+  // Deleting every bar leaves one empty bar with the first bar's time and key signature.
   if (song.masterBars.length - n < 1) {
-    for (const t of song.tracks) t.bars[index] = emptyBar();
+    const first = song.masterBars[0];
+    const mb = newMasterBar(first);
+    if (first.tempo) mb.tempo = first.tempo;
+    song.masterBars.splice(0, song.masterBars.length, mb);
+    for (const t of song.tracks) t.bars.splice(0, t.bars.length, emptyBar());
     return;
   }
-  // A tempo/time change on the first deleted bar is carried to the next remaining bar.
-  const first = song.masterBars[index];
+  // The last tempo change among the deleted bars still applies to the next remaining bar.
   const after = song.masterBars[index + n];
-  if (after && first.tempo && !after.tempo) after.tempo = first.tempo;
+  let tempo: number | undefined;
+  for (let b = index; b < index + n; b++) tempo = song.masterBars[b].tempo ?? tempo;
+  if (after && tempo && !after.tempo) after.tempo = tempo;
   song.masterBars.splice(index, n);
   for (const t of song.tracks) t.bars.splice(index, n);
 }
@@ -134,6 +139,12 @@ export function reflowVoice(song: Song, track: number, voiceIdx: number, fromBar
         if (parts) {
           kept.push(...parts[0]);
           carry.push(...parts[1]);
+          i++;
+        } else if (used === 0) {
+          // A beat that cannot be split (a tuplet) and is longer than a whole bar would be
+          // carried on forever. Keep it here; the bar is then marked as too long.
+          kept.push(queue[i]);
+          used += t;
           i++;
         }
       }

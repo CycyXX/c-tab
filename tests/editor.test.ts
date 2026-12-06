@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Settings, exporter, midi } from '@coderline/alphatab';
 import * as cmd from '../src/renderer/src/editor/commands';
 import * as clip from '../src/renderer/src/editor/clipboard';
-import { getState, loadDocument, redo, setState, undo } from '../src/renderer/src/editor/store';
+import { getState, isDirty, loadDocument, markSaved, redo, setState, undo } from '../src/renderer/src/editor/store';
+import { eventToKeys, findBinding } from '../src/renderer/src/app/keymap';
 import { newSong } from '../src/renderer/src/model/factory';
 import { barTicks, voiceTicks, ticksToDurations } from '../src/renderer/src/model/durations';
 import { parsePitch, pitchName, placePitches } from '../src/renderer/src/model/pitch';
@@ -243,5 +244,107 @@ describe('files', () => {
     expect(b[3].notes[0].vibrato).toBe('slight');
     // And the converted model renders again.
     expect(() => toAlphaTab(fromAlphaTab(toAlphaTab(back, settings).score), settings)).not.toThrow();
+  });
+});
+
+describe('batch 1 regressions', () => {
+  it('keeps a tuplet that is longer than its bar in place instead of adding bars forever', () => {
+    cmd.updateMasterBars('ts', { num: 2, den: 4 }, 0);
+    cmd.setDuration(1);
+    cmd.toggleTriplet(); // whole-note triplet: 2560 ticks in a 1920-tick bar
+    cmd.setFret(5);
+    const st = getState();
+    expect(st.song.masterBars.length).toBe(4);
+    expect(beats(0, 0)).toBe('1:0/5');
+    expect(st.song.tracks[0].bars[1].voices[0].beats.length).toBe(0);
+  });
+
+  it('stays dirty when an edit is merged into the step that was saved', () => {
+    cmd.typeDigit(1);
+    markSaved('song.ctab');
+    expect(isDirty()).toBe(false);
+    cmd.typeDigit(2); // merges with the saved step (two-digit fret)
+    expect(beats()).toBe('4:0/12');
+    expect(isDirty()).toBe(true);
+  });
+
+  it('stays dirty after undoing past the history limit', () => {
+    for (let i = 0; i < 501; i++) cmd.setFret(i % 10);
+    for (let i = 0; i < 600; i++) undo();
+    expect(getState().undoStack.length).toBe(0);
+    expect(isDirty()).toBe(true);
+  });
+
+  it('deletes every bar when the whole song is selected', () => {
+    for (let b = 0; b < 4; b++) {
+      cmd.setCursor({ bar: b, beat: 0 });
+      cmd.setFret(b + 1);
+    }
+    setState({ anchor: { ...getState().cursor, bar: 0, beat: 0 } });
+    cmd.deleteBars();
+    const st = getState();
+    expect(st.song.masterBars.length).toBe(1);
+    expect(st.song.tracks.every((t) => t.bars.length === 1 && t.bars[0].voices[0].beats.length === 0)).toBe(true);
+  });
+
+  it('carries the last tempo change of the deleted bars to the next bar', () => {
+    cmd.updateMasterBars('t', { tempo: 90 }, 1, 1);
+    cmd.updateMasterBars('t', { tempo: 140 }, 2, 2);
+    cmd.setCursor({ bar: 1 });
+    setState({ anchor: { ...getState().cursor, bar: 2 } });
+    cmd.deleteBars();
+    expect(getState().song.masterBars[1].tempo).toBe(140);
+  });
+
+  it('does not run the plain key for an unbound Shift combination', () => {
+    expect(findBinding('Shift+H')).toBeUndefined();
+    expect(findBinding('Shift+Space')).toBeUndefined();
+    expect(findBinding('Shift+H')?.command).not.toBe('note.hammer');
+    // Symbols that need Shift on some layouts still work.
+    expect(findBinding('Ctrl+Shift++')?.command).toBe('view.zoomIn');
+    expect(findBinding('Shift+V')?.command).toBe('note.wideVibrato');
+  });
+
+  it('reads shifted digit keys as the symbol they type when that symbol has a binding', () => {
+    const ev = (code: string, key: string, shiftKey = false, ctrlKey = false) =>
+      eventToKeys({ code, key, shiftKey, ctrlKey, metaKey: false, altKey: false });
+    expect(findBinding(ev('Digit1', '+', true)!)?.command).toBe('note.longer'); // Swiss "+"
+    expect(findBinding(ev('Digit1', '1', true)!)?.arg).toBe(1); // AZERTY digit
+    expect(findBinding(ev('Digit1', '&')!)?.arg).toBe(1); // AZERTY unshifted
+    expect(findBinding(ev('Digit7', '7')!)?.arg).toBe(7);
+  });
+
+  it('duplicates a multi-track selection onto the same tracks when the cursor is on the lower one', () => {
+    cmd.setCursor({ track: 0, bar: 0, beat: 0, string: 0 });
+    cmd.setFret(3);
+    cmd.setCursor({ track: 1, bar: 0, beat: 0, string: 0 });
+    cmd.setFret(7);
+    setState({ anchor: { ...getState().cursor, track: 0 } }); // cursor stays on track 1
+    clip.duplicate();
+    expect(beats(0, 1)).toBe('4:0/3');
+    expect(beats(1, 1)).toBe('4:0/7');
+  });
+
+  it('ties each selected note to the previous note on its own string', () => {
+    cmd.setCursor({ string: 0 });
+    cmd.setFret(5);
+    cmd.setCursor({ string: 1 });
+    cmd.setFret(8);
+    cmd.moveBeat(1);
+    cmd.setCursor({ string: 0 });
+    cmd.setFret(0);
+    cmd.setCursor({ string: 1 });
+    cmd.setFret(0);
+    setState({ anchor: { ...getState().cursor, string: 0 } }); // select beat 2 (both notes)
+    cmd.toggleNoteFlag('tie');
+    expect(beats(0, 0)).toBe('4:0/5+1/8 4:0/5t+1/8t');
+  });
+
+  it('cuts the beat under the cursor when nothing is selected', () => {
+    cmd.setFret(3);
+    cmd.moveBeat(1);
+    cmd.setFret(5);
+    clip.cut();
+    expect(beats()).toBe('4:0/3');
   });
 });

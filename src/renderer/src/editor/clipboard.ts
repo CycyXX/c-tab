@@ -1,7 +1,7 @@
 import { beatTicks } from '../model/durations';
 import { placePitches } from '../model/pitch';
 import type { Bar, Beat, MasterBar, Song, Track, TrackKind } from '../model/types';
-import { deleteSelection } from './commands';
+import { deleteBeat, deleteSelection } from './commands';
 import { ensureBarCount, insertMasterBars, reflowVoice, voiceOf } from './ops';
 import { forEachBeatInRange, isRangeWholeBars, selectionRange } from './selection';
 import { edit, getState, setState } from './store';
@@ -68,7 +68,10 @@ export function copy(): boolean {
 }
 
 export function cut() {
-  if (copy()) deleteSelection();
+  if (!copy()) return;
+  // Without a selection the beat under the cursor was copied: remove it.
+  if (selectionRange(getState())) deleteSelection();
+  else deleteBeat();
 }
 
 /** Adapts beats from one track to another: re-frets for a different tuning. */
@@ -117,11 +120,14 @@ export function paste(insert: boolean) {
     return;
   }
   const c0 = clip;
-  if (c0.kind === 'bars') pasteBars(c0, insert);
-  else pasteBeats(c0, insert);
+  if (c0.kind === 'bars') {
+    // Over a selection, bars go to its first bar and top track (the cursor may be at either end).
+    const r = selectionRange(getState());
+    pasteBars(c0, insert, r?.start.bar, r?.track0);
+  } else pasteBeats(c0, insert);
 }
 
-function pasteBars(c0: BarsClip, insert: boolean, at?: number) {
+function pasteBars(c0: BarsClip, insert: boolean, at?: number, firstTrack?: number) {
   const n = c0.masterBars.length;
   edit(insert ? 'Paste insert bars' : 'Paste bars', (song, c) => {
     const start = at ?? c.bar;
@@ -139,7 +145,7 @@ function pasteBars(c0: BarsClip, insert: boolean, at?: number) {
       song.masterBars[start + i] = mb;
     }
     c0.tracks.forEach((src, k) => {
-      const ti = c.track + k;
+      const ti = (firstTrack ?? c.track) + k;
       if (ti >= song.tracks.length) return;
       const target = song.tracks[ti] as Track;
       for (let i = 0; i < n; i++) {
@@ -193,7 +199,7 @@ export function duplicate() {
   if (!rr || !copy()) return;
   const c0 = clip!;
   if (c0.kind === 'bars') {
-    pasteBars(c0, true, rr.end.bar + 1);
+    pasteBars(c0, true, rr.end.bar + 1, rr.track0);
     // Select the new copy so Ctrl+D can be pressed again.
     const n = c0.masterBars.length;
     const s2 = getState();

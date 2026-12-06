@@ -1,7 +1,7 @@
 import { Settings } from '@coderline/alphatab';
 import { newSong, type NewTrackOptions } from '../model/factory';
 import type { Song } from '../model/types';
-import { getState, isDirty, loadDocument, markSaved, setState } from '../editor/store';
+import { currentChangeId, getState, isDirty, loadDocument, markSaved, setState } from '../editor/store';
 import { parseSong, serializeSong, suggestedFileName } from '../io/ctabFile';
 import { exportMidi } from '../io/midiExport';
 import { importScoreBytes } from '../engine/fromAlphaTab';
@@ -14,9 +14,15 @@ function confirmDiscard(): boolean {
   return window.confirm('The current song has unsaved changes. Discard them?');
 }
 
+/** Replaces the open song. Its crash-recovery copy is no longer wanted. */
+function replaceDocument(song: Song, path: string | null) {
+  loadDocument(song, path);
+  void bridge().writeAutosave(null);
+}
+
 export function fileNew(tracks?: NewTrackOptions[]): boolean {
   if (!confirmDiscard()) return false;
-  loadDocument(newSong(tracks), null);
+  replaceDocument(newSong(tracks), null);
   return true;
 }
 
@@ -40,11 +46,11 @@ export async function fileOpenPath(path: string) {
 export function openBytes(path: string, data: Uint8Array) {
   try {
     if (/\.ctab$/i.test(path)) {
-      loadDocument(parseSong(decoder.decode(data)), path);
+      replaceDocument(parseSong(decoder.decode(data)), path);
       void bridge().addRecentFile(path);
     } else {
       const song = importScoreBytes(data, new Settings());
-      loadDocument(song, null);
+      replaceDocument(song, null);
       setState({ status: `Imported ${path}` });
     }
   } catch (e) {
@@ -58,20 +64,42 @@ export async function importGuitarPro() {
   if (f) openBytes(f.path, f.data);
 }
 
+let saving = false;
+
 export async function fileSave(saveAs = false): Promise<boolean> {
+  // A second Ctrl+S while the first write is still running would race on the same file.
+  if (saving) return false;
   const st = getState();
   const path = saveAs ? null : st.filePath;
-  const saved = await bridge().saveFile({
-    path,
-    kind: 'song',
-    suggestedName: suggestedFileName(st.song, 'ctab'),
-    data: serializeSong(st.song),
-  });
+  // Taken now: edits made while the file is written are not in it.
+  const changeId = currentChangeId(st);
+  saving = true;
+  let saved: string | null;
+  try {
+    saved = await bridge().saveFile({
+      path,
+      kind: 'song',
+      suggestedName: suggestedFileName(st.song, 'ctab'),
+      data: serializeSong(st.song),
+    });
+  } catch (e) {
+    window.alert(`Could not save the song:\n${errorText(e)}`);
+    setState({ status: 'Save failed' });
+    return false;
+  } finally {
+    saving = false;
+  }
   if (!saved) return false;
-  markSaved(saved);
+  markSaved(saved, changeId);
   void bridge().addRecentFile(saved);
-  void bridge().writeAutosave(null);
+  if (!isDirty()) void bridge().writeAutosave(null);
   return true;
+}
+
+/** The message of an error from the main process, without Electron's IPC prefix. */
+function errorText(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  return msg.replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 }
 
 export async function saveAndClose() {
@@ -81,8 +109,12 @@ export async function saveAndClose() {
 export async function exportMidiFile() {
   const st = getState();
   const data = exportMidi(st.song);
-  const saved = await bridge().saveFile({ path: null, kind: 'midi', suggestedName: suggestedFileName(st.song, 'mid'), data });
-  if (saved) setState({ status: `Exported ${saved}` });
+  try {
+    const saved = await bridge().saveFile({ path: null, kind: 'midi', suggestedName: suggestedFileName(st.song, 'mid'), data });
+    if (saved) setState({ status: `Exported ${saved}` });
+  } catch (e) {
+    window.alert(`Could not export the MIDI file:\n${errorText(e)}`);
+  }
 }
 
 export function windowTitle(): string {
@@ -108,6 +140,9 @@ export async function checkRecovery() {
 }
 
 export function recover(json: string) {
+  // A song opened while the recovery prompt was up (e.g. double-clicked in Explorer).
+  const st = getState();
+  if ((st.filePath || isDirty(st)) && !window.confirm('Replace the song that is open now with the recovered changes?')) return;
   try {
     const data = JSON.parse(json) as { filePath: string | null; song: Song };
     const song = parseSong(JSON.stringify(data.song));

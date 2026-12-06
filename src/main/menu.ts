@@ -1,4 +1,4 @@
-import { Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
+import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
 
 /**
  * The native menu. Shortcuts are shown as labels only (registerAccelerator: false):
@@ -24,7 +24,7 @@ export function buildMenu(win: BrowserWindow, recent: string[]): Menu {
         {
           label: 'Open Recent',
           submenu: recent.length
-            ? recent.map((p) => ({ label: p, click: send('file.openPath', p) }))
+            ? recent.map((p) => ({ label: p.replace(/&/g, '&&'), click: send('file.openPath', p) }))
             : [{ label: '(empty)', enabled: false }],
         },
         item('Import Guitar Pro…', 'file.importGp', 'Ctrl+I'),
@@ -149,9 +149,10 @@ export function buildMenu(win: BrowserWindow, recent: string[]): Menu {
         item('Zoom Out', 'view.zoomOut', 'Ctrl+-'),
         item('Reset Zoom', 'view.zoomReset', 'Ctrl+0'),
         item('Fretboard', 'view.fretboard', 'Alt+F'),
-        sep,
-        { label: 'Developer Tools', role: 'toggleDevTools' },
-        { label: 'Reload', role: 'reload' },
+        // Development only: Reload (Ctrl+R) would drop unsaved changes without asking.
+        ...(app.isPackaged
+          ? []
+          : [sep, { label: 'Developer Tools', role: 'toggleDevTools' } as const, { label: 'Reload', role: 'reload' } as const]),
       ],
     },
     {

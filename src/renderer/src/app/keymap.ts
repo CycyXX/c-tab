@@ -144,11 +144,16 @@ export const BINDINGS: Binding[] = [
 
 const byKeys = new Map(BINDINGS.map((b) => [b.keys, b]));
 
+/** Symbol keys that have a binding, such as "+" and "?". */
+const BOUND_SYMBOLS = new Set(BINDINGS.map((b) => b.keys.slice(b.keys.lastIndexOf('+', b.keys.length - 2) + 1)).filter((k) => k.length === 1 && !/[A-Z0-9]/.test(k)));
+
 /** Converts a keyboard event into the "Ctrl+Shift+Alt+Key" form used above. */
-export function eventToKeys(e: KeyboardEvent): string | null {
+export function eventToKeys(e: Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>): string | null {
   let key: string;
   const code = e.code;
-  if (/^Digit\d$/.test(code)) key = code.slice(5);
+  // A shifted digit key that types a bound symbol is that symbol ("+" is Shift+1 on Swiss
+  // layouts); otherwise the physical digit, which also works on AZERTY.
+  if (/^Digit\d$/.test(code)) key = e.shiftKey && BOUND_SYMBOLS.has(e.key) ? e.key : code.slice(5);
   else if (/^Numpad\d$/.test(code)) key = code.slice(6);
   else if (code === 'NumpadAdd') key = '+';
   else if (code === 'NumpadSubtract') key = '-';
@@ -172,16 +177,35 @@ function isTextInput(el: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+/**
+ * The binding for a key combination. Symbol keys that need Shift on some layouts ("Ctrl+Shift++"
+ * for "Ctrl++") also match without Shift; letters and named keys never do, so an unbound
+ * Shift+H does not run H.
+ */
+export function findBinding(keys: string): Binding | undefined {
+  const b = byKeys.get(keys);
+  if (b) return b;
+  const key = keys.slice(keys.lastIndexOf('+', keys.length - 2) + 1);
+  // Digits too: on AZERTY layouts the digits themselves need Shift.
+  const symbolOrDigit = key.length === 1 && !/[A-Z]/.test(key);
+  return symbolOrDigit && keys.includes('Shift+') ? byKeys.get(keys.replace('Shift+', '')) : undefined;
+}
+
+/** Commands that may repeat while the key is held down (moving, transposing, zooming). */
+const REPEATABLE = /^(nav\.|edit\.(undo|redo|transpose|octave|delete|deleteBeat|insertBeat)|note\.(longer|shorter|stringUp|stringDown)|view\.zoom|play\.(slower|faster))/;
+
 export function handleKeyDown(e: KeyboardEvent) {
   if (getState().dialog) return;
   if (isTextInput(e.target)) return;
+  if (e.isComposing) return;
   const keys = eventToKeys(e);
   if (!keys) return;
-  // Ctrl+Shift++ arrives as "Ctrl++" on many layouts; try with and without Shift.
-  const b = byKeys.get(keys) ?? (e.shiftKey ? byKeys.get(keys.replace('Shift+', '')) : undefined);
+  const b = findBinding(keys);
   if (!b) return;
   e.preventDefault();
   e.stopPropagation();
+  // Holding Space must not toggle playback over and over, nor a held digit flip 1 ↔ 11.
+  if (e.repeat && !REPEATABLE.test(b.command)) return;
   runCommand(b.command, b.arg);
 }
 

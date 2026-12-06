@@ -81,6 +81,8 @@ export interface EditorState {
   status: string;
   undoStack: HistoryEntry[];
   redoStack: HistoryEntry[];
+  /** Change id of the song below the oldest undo step (0 = as loaded; set when old steps are dropped). */
+  baseChangeId: number;
   savedChangeId: number;
   /** Duration of the last score render (ms), shown in the status bar. */
   renderMs: number;
@@ -102,15 +104,20 @@ export const useEditor = create<EditorState>()(() => ({
   status: '',
   undoStack: [],
   redoStack: [],
+  baseChangeId: 0,
   savedChangeId: 0,
   renderMs: 0,
 }));
 
+/** Undo steps kept; older ones are dropped. */
+const HISTORY_LIMIT = 500;
+
 export const getState = () => useEditor.getState();
 export const setState = useEditor.setState;
 
+/** Identifies the song's current content: the id of the newest undo step. */
 export function currentChangeId(s: EditorState = getState()): number {
-  return s.undoStack.length ? s.undoStack[s.undoStack.length - 1].id : 0;
+  return s.undoStack.length ? s.undoStack[s.undoStack.length - 1].id : s.baseChangeId;
 }
 
 export function isDirty(s: EditorState = getState()): boolean {
@@ -146,9 +153,12 @@ export function edit(
   const now = performance.now();
   const top = s.undoStack[s.undoStack.length - 1];
   let undoStack: HistoryEntry[];
+  let baseChangeId = s.baseChangeId;
   if (opts.mergeKey && top && top.mergeKey === opts.mergeKey && now - top.time < (opts.mergeMs ?? 700)) {
     const merged: HistoryEntry = {
       ...top,
+      // A new id: the merged step is different content from the one that may have been saved.
+      id: ++changeCounter,
       patches: [...top.patches, ...patches],
       inverse: [...inverse, ...top.inverse],
       cursorAfter: nextCursor,
@@ -166,12 +176,17 @@ export function edit(
       mergeKey: opts.mergeKey,
       time: now,
     };
-    undoStack = [...s.undoStack, entry].slice(-500);
+    undoStack = [...s.undoStack, entry];
+    if (undoStack.length > HISTORY_LIMIT) {
+      const dropped = undoStack.splice(0, undoStack.length - HISTORY_LIMIT);
+      baseChangeId = dropped[dropped.length - 1].id;
+    }
   }
   setState({
     song,
     cursor: clampCursor(song, nextCursor),
     undoStack,
+    baseChangeId,
     redoStack: [],
     anchor: opts.keepSelection ? s.anchor : null,
     status: label,
@@ -218,13 +233,18 @@ export function loadDocument(song: Song, filePath: string | null) {
     anchor: null,
     undoStack: [],
     redoStack: [],
+    baseChangeId: 0,
     savedChangeId: 0,
     status: filePath ? `Opened ${filePath}` : 'New song',
   });
 }
 
-export function markSaved(filePath: string) {
-  setState({ filePath, savedChangeId: currentChangeId(), status: `Saved ${filePath}` });
+/**
+ * Records that the song was saved. Pass the change id taken before the (asynchronous) write,
+ * so edits made while saving still count as unsaved.
+ */
+export function markSaved(filePath: string, changeId = currentChangeId()) {
+  setState({ filePath, savedChangeId: changeId, status: `Saved ${filePath}` });
 }
 
 export function clampCursor(song: Song, c: Cursor): Cursor {

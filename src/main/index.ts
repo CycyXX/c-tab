@@ -1,14 +1,17 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, Menu } from 'electron';
-import { promises as fs, existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, normalize, extname } from 'node:path';
+import { promises as fs, existsSync, readFileSync, rmSync } from 'node:fs';
+import { basename, dirname, join, normalize, extname, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import type { FileKind, OpenedFile, PdfOptions, SaveRequest } from '../shared/ipc';
 import { buildMenu } from './menu';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+/** Development automation (scripts, screenshots); never active in the installed app. */
+const automation = !app.isPackaged && !!(process.env.CTAB_EVAL || process.env.CTAB_SCREENSHOT);
+
 // Automated runs must never touch the user's settings, recent files or autosave.
-if (process.env.CTAB_EVAL || process.env.CTAB_SCREENSHOT) app.setPath('userData', join(app.getPath('temp'), 'c-tab-automation'));
+if (automation) app.setPath('userData', join(app.getPath('temp'), 'c-tab-automation'));
 
 // Audio may start from keyboard shortcuts without an extra click.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -48,9 +51,24 @@ function readSettings(): Record<string, unknown> {
   }
 }
 
+/**
+ * Writes to a temporary file first and renames it, so a crash never leaves a half-written file.
+ * On failure the temporary file is removed and the error is passed on.
+ */
+async function writeAtomic(path: string, data: string | Buffer) {
+  const tmp = path + '.tmp';
+  try {
+    await fs.writeFile(tmp, data);
+    await fs.rename(tmp, path);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
+    throw err;
+  }
+}
+
 async function writeSettings(s: Record<string, unknown>) {
   await fs.mkdir(userData(), { recursive: true });
-  await fs.writeFile(settingsPath(), JSON.stringify(s, null, 2), 'utf8');
+  await writeAtomic(settingsPath(), JSON.stringify(s, null, 2));
 }
 
 function recentFiles(): string[] {
@@ -86,7 +104,12 @@ function createWindow() {
   win.once('ready-to-show', () => win?.show());
 
   win.on('close', (e) => {
-    if (allowClose || !dirty) return;
+    if (allowClose) return;
+    if (!dirty) {
+      // Nothing unsaved: a crash-recovery copy left from earlier edits is stale.
+      rmSync(autosavePath(), { force: true });
+      return;
+    }
     e.preventDefault();
     const choice = dialog.showMessageBoxSync(win!, {
       type: 'question',
@@ -106,7 +129,8 @@ function createWindow() {
   else void win.loadURL('app://ctab/index.html');
 
   // A song given on the command line (double-click in Explorer) opens once the UI is up.
-  const initial = fileArg(process.argv);
+  const initial = fileArg(process.argv) ?? pendingFile;
+  pendingFile = null;
   if (initial) win.webContents.once('did-finish-load', () => setTimeout(() => openInWindow(initial), 500));
 
   setupAutomation(win);
@@ -114,9 +138,9 @@ function createWindow() {
 
 /** Development helper: run a script in the renderer and/or take a screenshot, then quit. */
 function setupAutomation(w: BrowserWindow) {
+  if (!automation) return;
   const evalFile = process.env.CTAB_EVAL;
   const shot = process.env.CTAB_SCREENSHOT;
-  if (!evalFile && !shot) return;
   w.webContents.setBackgroundThrottling(false);
   w.webContents.on('console-message', (e) => {
     if (e.level === 'warning' || e.level === 'error') console.log(`[renderer ${e.level}] ${e.message}`);
@@ -176,16 +200,13 @@ function registerIpc() {
       if (want && want !== '*' && !extname(path)) path += '.' + want;
     }
     const data = typeof req.data === 'string' ? req.data : Buffer.from(req.data);
-    // Write to a temporary file first so a crash never leaves a half-written song.
-    const tmp = path + '.tmp';
-    await fs.writeFile(tmp, data);
-    await fs.rename(tmp, path);
+    await writeAtomic(path, data);
     return path;
   });
 
   ipcMain.handle('file:pdf', async (_e, options: PdfOptions, suggestedName: string) => {
     // CTAB_PDF_OUT: automation hook that skips the save dialog.
-    const r = process.env.CTAB_PDF_OUT
+    const r = !app.isPackaged && process.env.CTAB_PDF_OUT
       ? { canceled: false, filePath: process.env.CTAB_PDF_OUT }
       : await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: FILTERS.pdf });
     if (r.canceled || !r.filePath) return null;
@@ -257,26 +278,40 @@ function openInWindow(path: string) {
   win?.webContents.send('menu', 'file.openPath', path);
 }
 
-// One window: a second launch (another file double-clicked) hands its file to the first.
-if (!process.env.CTAB_EVAL && !process.env.CTAB_SCREENSHOT && !app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', (_e, argv) => {
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.focus();
-  const f = fileArg(argv);
-  if (f) openInWindow(f);
-});
+/** A file handed over by a second launch before the window existed. */
+let pendingFile: string | null = null;
 
-app.whenReady().then(() => {
-  const root = normalize(join(here, '../renderer'));
-  protocol.handle('app', (req) => {
-    const { pathname } = new URL(req.url);
-    const file = normalize(join(root, decodeURIComponent(pathname)));
-    if (!file.startsWith(root)) return new Response('Forbidden', { status: 403 });
-    return net.fetch(pathToFileURL(file).toString());
+function start() {
+  app.on('second-instance', (_e, argv) => {
+    const f = fileArg(argv);
+    if (!win) {
+      if (f) pendingFile = f;
+      return;
+    }
+    if (win.isMinimized()) win.restore();
+    win.focus();
+    if (f) openInWindow(f);
   });
-  registerIpc();
-  createWindow();
-});
 
-app.on('window-all-closed', () => app.quit());
+  app.whenReady().then(() => {
+    const root = normalize(join(here, '../renderer'));
+    protocol.handle('app', (req) => {
+      let file: string;
+      try {
+        file = normalize(join(root, decodeURIComponent(new URL(req.url).pathname)));
+      } catch {
+        return new Response('Bad request', { status: 400 });
+      }
+      if (!file.startsWith(root + sep)) return new Response('Forbidden', { status: 403 });
+      return net.fetch(pathToFileURL(file).toString());
+    });
+    registerIpc();
+    createWindow();
+  });
+
+  app.on('window-all-closed', () => app.quit());
+}
+
+// One window: a second launch (another file double-clicked) hands its file to the first and exits.
+if (!automation && !app.requestSingleInstanceLock()) app.exit(0);
+else start();

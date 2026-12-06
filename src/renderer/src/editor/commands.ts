@@ -62,6 +62,31 @@ function targetNotes(song: Draft<Song>, c: Cursor, r: Range | null): Draft<Note>
   return out;
 }
 
+interface NoteAt {
+  note: Draft<Note>;
+  /** Where the note's beat is (its string is note.string). */
+  at: Cursor;
+}
+
+/** Like targetNotes, with the position of each note's beat. */
+function targetNotesAt(song: Draft<Song>, c: Cursor, r: Range | null): NoteAt[] {
+  if (!r) {
+    const beat = cursorBeat(song as Song, c);
+    const n = beat && noteOnString(beat, c.string);
+    return n ? [{ note: n as Draft<Note>, at: c }] : [];
+  }
+  const out: NoteAt[] = [];
+  for (let t = r.track0; t <= r.track1; t++)
+    forEachBeatInRange(song as Song, r, t, (b, bar, beat) => {
+      for (const n of b.notes) out.push({ note: n as Draft<Note>, at: { ...c, track: t, bar, beat, voice: r.voice } });
+    });
+  return out;
+}
+
+function cursorBeatNotes(song: Draft<Song>, c: Cursor): NoteAt[] {
+  return (cursorBeat(song as Song, c)?.notes ?? []).map((n) => ({ note: n as Draft<Note>, at: c }));
+}
+
 // ---------------------------------------------------------------------------------------
 // Navigation
 
@@ -384,16 +409,17 @@ export function toggleNoteFlag(flag: NoteFlag) {
   const ok = edit(
     FLAG_LABELS[flag],
     (song, c) => {
-      const notes = wholeBeat ? (cursorBeat(song as Song, c)?.notes ?? []) : targetNotes(song, c, r);
-      if (!notes.length) return;
-      const on = !notes.every((n) => n[flag]);
-      for (const n of notes) {
-        if (on) n[flag] = true;
-        else delete n[flag];
+      const targets = wholeBeat ? cursorBeatNotes(song, c) : targetNotesAt(song, c, r);
+      if (!targets.length) return;
+      const on = !targets.every(({ note }) => note[flag]);
+      // In song order, so a run of tied notes takes the fret along.
+      for (const { note, at } of targets) {
+        if (on) note[flag] = true;
+        else delete note[flag];
         if (flag === 'tie' && on) {
-          // A tied note repeats the fret of the previous note on the string.
-          const prev = previousNoteOnString(song as Song, c);
-          if (prev) n.fret = prev.fret;
+          // A tied note repeats the fret of the previous note on its string.
+          const prev = previousNoteOnString(song as Song, { ...at, string: note.string });
+          if (prev) note.fret = prev.fret;
         }
       }
     },

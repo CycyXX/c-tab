@@ -57,7 +57,10 @@ export function BarDialog() {
   const [lineBreak, setLineBreak] = useState(!!mb.lineBreak);
 
   const onOk = () => {
-    const all: Partial<MasterBar> = { tripletFeel: (feel || undefined) as MasterBar['tripletFeel'] };
+    // Like the signatures, the swing feel only changes when it was edited, so bars of a
+    // selection keep their own.
+    const all: Partial<MasterBar> = {};
+    if (feel !== (mb.tripletFeel ?? '')) all.tripletFeel = (feel || undefined) as MasterBar['tripletFeel'];
     if (num !== mb.num) all.num = num;
     if (den !== mb.den) all.den = den;
     if (key !== mb.key) all.key = key;
