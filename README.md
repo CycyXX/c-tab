@@ -52,7 +52,9 @@ Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several t
 ### Files
 - `.ctab` is readable JSON. The song is autosaved every 30 s and offered for recovery after a crash.
 - **Import Guitar Pro** (Ctrl+I): .gp3, .gp4, .gp5, .gpx, .gp, and MusicXML
+- **Export Guitar Pro** (.gp, for Guitar Pro 7/8 and MuseScore). C-Tab's effects, let ring and the reference recording are not included.
 - **Export MIDI**
+- **Export Text Tab** (.txt): plain ASCII tab of every track, with the spacing following the rhythm. **Edit > Copy as Text Tab** copies the selected bars (or the bar at the cursor) for pasting into a forum post or chat.
 - **Print / PDF** (Ctrl+P): the current track or all tracks, portrait or landscape
 
 ## Keyboard shortcuts

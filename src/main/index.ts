@@ -29,7 +29,9 @@ protocol.registerSchemesAsPrivileged([
 const FILTERS: Record<FileKind, Electron.FileFilter[]> = {
   song: [{ name: 'C-Tab Song', extensions: ['ctab'] }],
   guitarpro: [{ name: 'Guitar Pro', extensions: ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'gtp'] }],
+  gp: [{ name: 'Guitar Pro 7/8', extensions: ['gp'] }],
   midi: [{ name: 'MIDI', extensions: ['mid', 'midi'] }],
+  text: [{ name: 'Text', extensions: ['txt'] }],
   pdf: [{ name: 'PDF', extensions: ['pdf'] }],
   soundfont: [{ name: 'SoundFont', extensions: ['sf2', 'sf3'] }],
   audio: [{ name: 'Audio', extensions: ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac'] }],

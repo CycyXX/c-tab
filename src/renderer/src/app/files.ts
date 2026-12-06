@@ -4,6 +4,10 @@ import type { Song } from '../model/types';
 import { currentChangeId, getState, isDirty, loadDocument, markSaved, setState } from '../editor/store';
 import { parseSong, serializeSong, suggestedFileName } from '../io/ctabFile';
 import { exportMidi } from '../io/midiExport';
+import { exportGuitarPro } from '../io/gpExport';
+import { asciiTab } from '../io/asciiTab';
+import { selectionRange } from '../editor/selection';
+import type { FileKind } from '../../../shared/ipc';
 import { importScoreBytes } from '../engine/fromAlphaTab';
 
 const bridge = () => window.ctab;
@@ -108,14 +112,35 @@ export async function saveAndClose() {
   if (await fileSave()) bridge().closeNow();
 }
 
-export async function exportMidiFile() {
+/** Asks where to save an exported file and writes it; false when cancelled or failed. */
+async function exportFile(kind: FileKind, ext: string, what: string, make: (song: Song) => Uint8Array | string) {
   const st = getState();
-  const data = exportMidi(st.song);
   try {
-    const saved = await bridge().saveFile({ path: null, kind: 'midi', suggestedName: suggestedFileName(st.song, 'mid'), data });
+    const data = make(st.song);
+    const saved = await bridge().saveFile({ path: null, kind, suggestedName: suggestedFileName(st.song, ext), data });
     if (saved) setState({ status: `Exported ${saved}` });
   } catch (e) {
-    window.alert(`Could not export the MIDI file:\n${errorText(e)}`);
+    window.alert(`Could not export the ${what}:\n${errorText(e)}`);
+  }
+}
+
+export const exportMidiFile = () => exportFile('midi', 'mid', 'MIDI file', exportMidi);
+export const exportGuitarProFile = () => exportFile('gp', 'gp', 'Guitar Pro file', exportGuitarPro);
+// Windows line ends, so Notepad and forum text boxes keep the lines.
+export const exportAsciiFile = () => exportFile('text', 'txt', 'text tab', (song) => asciiTab(song).replace(/\n/g, '\r\n'));
+
+/** Copies the selected bars (or the bar at the cursor) of the selected tracks as text tab. */
+export async function copyAsciiTab() {
+  const st = getState();
+  const r = selectionRange(st);
+  const bars: [number, number] = r ? [r.start.bar, r.end.bar] : [st.cursor.bar, st.cursor.bar];
+  const tracks = r ? Array.from({ length: r.track1 - r.track0 + 1 }, (_, i) => r.track0 + i) : [st.cursor.track];
+  try {
+    await navigator.clipboard.writeText(asciiTab(st.song, { tracks, bars, header: false }));
+    const n = bars[1] - bars[0] + 1;
+    setState({ status: `Copied ${n} bar${n > 1 ? 's' : ''} as text tab` });
+  } catch (e) {
+    setState({ status: `Could not copy: ${errorText(e)}` });
   }
 }
 

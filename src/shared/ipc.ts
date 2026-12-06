@@ -1,6 +1,7 @@
 /** Types shared by the Electron main process, the preload bridge and the renderer. */
 
-export type FileKind = 'song' | 'guitarpro' | 'midi' | 'pdf' | 'soundfont' | 'audio' | 'any';
+/** guitarpro: any Guitar Pro file to import; gp: the .gp format C-Tab exports. */
+export type FileKind = 'song' | 'guitarpro' | 'gp' | 'midi' | 'text' | 'pdf' | 'soundfont' | 'audio' | 'any';
 
 export interface OpenedFile {
   path: string;

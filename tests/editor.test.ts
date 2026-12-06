@@ -10,6 +10,8 @@ import { barTicks, voiceTicks, ticksToDurations } from '../src/renderer/src/mode
 import { parsePitch, pitchName, placePitches } from '../src/renderer/src/model/pitch';
 import { parseSong, serializeSong, suggestedFileName } from '../src/renderer/src/io/ctabFile';
 import { exportMidi } from '../src/renderer/src/io/midiExport';
+import { exportGuitarPro } from '../src/renderer/src/io/gpExport';
+import { asciiTab } from '../src/renderer/src/io/asciiTab';
 import { toAlphaTab } from '../src/renderer/src/engine/toAlphaTab';
 import { fromAlphaTab, importScoreBytes } from '../src/renderer/src/engine/fromAlphaTab';
 
@@ -523,5 +525,76 @@ describe('command palette and shortcuts', () => {
     }
     expect(findBinding('H')?.command).toBe('note.hammer');
     expect(findBinding('Ctrl+Shift+P')?.command).toBe('app.palette');
+  });
+});
+
+describe('export (B5)', () => {
+  it('exports a Guitar Pro file that imports back', () => {
+    cmd.setFret(5);
+    cmd.toggleNoteFlag('palmMute');
+    const back = importScoreBytes(exportGuitarPro(getState().song), new Settings());
+    expect(back.tracks.length).toBe(2);
+    expect(back.tracks[0].tuning).toEqual(getState().song.tracks[0].tuning);
+    const n = back.tracks[0].bars[0].voices[0].beats[0].notes[0];
+    expect([n.fret, n.palmMute]).toEqual([5, true]);
+  });
+
+  it('writes text tab with time-based spacing, techniques and a header', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }]);
+    song.meta.title = 'Riff';
+    const b = song.tracks[0].bars[0].voices[0];
+    b.beats = [
+      { duration: 8, notes: [{ string: 5, fret: 0, palmMute: true }], chord: 'Em' },
+      { duration: 8, notes: [{ string: 4, fret: 3, hammer: true }] },
+      { duration: 8, notes: [{ string: 4, fret: 5, slideOut: 'shift' }] },
+      { duration: 8, notes: [{ string: 4, fret: 2 }] },
+      { duration: 2, notes: [{ string: 2, fret: 7, bend: { kind: 'bend', points: [{ offset: 0, value: 0 }, { offset: 30, value: 4 }] } }] },
+    ];
+    song.masterBars[1].repeatStart = true;
+    const text = asciiTab(song);
+    const lines = text.split('\n');
+    expect(lines[0]).toBe('Riff');
+    expect(text).toContain('Tuning: E A D G B E');
+    const row = (name: string) => lines.find((l) => l.startsWith(name + '|'))!;
+    expect(row('E')).toMatch(/^E\|-0---/);
+    expect(row('A')).toContain('3h---5\\---2');
+    expect(row('G')).toContain('7b9');
+    // Every staff line of a system has the same length.
+    const staff = lines.filter((l) => /^[eBGDAE]\|/.test(l));
+    expect(new Set(staff.slice(0, 6).map((l) => l.length)).size).toBe(1);
+    expect(row('e')).toContain('|:-');
+    expect(text).toContain('Em');
+    // PM starts above the first palm-muted note.
+    expect(text).toMatch(/\n {3}PM/);
+    expect(text).toContain('h hammer-on');
+  });
+
+  it('wraps long songs and lines up both voices', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 12);
+    const v = song.tracks[0].bars[0].voices;
+    v[0].beats = [{ duration: 2, notes: [{ string: 0, fret: 1 }] }, { duration: 2, notes: [{ string: 0, fret: 3 }] }];
+    v[1] = { beats: [{ duration: 4, notes: [] }, { duration: 4, notes: [] }, { duration: 4, notes: [{ string: 5, fret: 7 }] }] };
+    const text = asciiTab(song, { header: false, width: 60 });
+    const staff = text.split('\n').filter((l) => l.includes('|'));
+    expect(Math.max(...staff.map((l) => l.length))).toBeLessThanOrEqual(60);
+    expect(staff.length).toBeGreaterThan(6);
+    // Bar 1: the half note on beat 3 and voice 2's quarter on beat 3 share a column.
+    const e = staff.find((l) => l.startsWith('e|'))!;
+    const low = staff.find((l) => l.startsWith('E|'))!;
+    expect(e.indexOf('3')).toBe(low.indexOf('7'));
+    expect(text).not.toContain('Tuning');
+  });
+
+  it('shows only the drum lanes that are played', () => {
+    const song = newSong([{ kind: 'drums' }], 1);
+    const lane = (id: number) => song.tracks[0].tuning.indexOf(id);
+    song.tracks[0].bars[0].voices[0].beats = [
+      { duration: 4, notes: [{ string: lane(42), fret: 0 }, { string: lane(36), fret: 0 }] },
+      { duration: 4, notes: [{ string: lane(38), fret: 0, accent: 'normal' }] },
+    ];
+    const staff = asciiTab(song, { header: false }).split('\n').filter((l) => l.includes('|'));
+    expect(staff.map((l) => l.slice(0, 3))).toEqual(['HH|', 'SN|', 'BD|']);
+    expect(staff[1]).toContain('O');
+    expect(staff[2]).toMatch(/^BD\|-o/);
   });
 });
