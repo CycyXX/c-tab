@@ -12,12 +12,14 @@ interface DialogProps {
   okLabel?: string;
   wide?: boolean;
   footer?: ReactNode;
+  /** Only the OK button (e.g. "Close"), for dialogs with nothing to cancel. */
+  noCancel?: boolean;
 }
 
 const FOCUSABLE = 'input, select, textarea, button, [tabindex]:not([tabindex="-1"])';
 
 /** Modal dialog: Enter confirms, Escape cancels. onOk returning false keeps it open. */
-export function Dialog({ title, children, onOk, okLabel = 'OK', wide, footer }: DialogProps) {
+export function Dialog({ title, children, onOk, okLabel = 'OK', wide, footer, noCancel }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -78,7 +80,7 @@ export function Dialog({ title, children, onOk, okLabel = 'OK', wide, footer }: 
         <div className="modal-footer">
           {footer}
           <span className="spacer" />
-          <button onClick={closeDialog}>Cancel</button>
+          {!noCancel && <button onClick={closeDialog}>Cancel</button>}
           {onOk && (
             <button className="primary" onClick={ok}>
               {okLabel}

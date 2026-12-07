@@ -447,6 +447,44 @@ body:not(.playing) .at-cursors {
   background: var(--accent);
   z-index: -1;
 }
+.fb-fret.in-scale::before {
+  content: '';
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: rgba(79, 163, 224, 0.55);
+  z-index: -1;
+}
+.fb-fret.in-scale.root::before {
+  background: var(--accent2);
+  box-shadow: 0 0 0 2px #fff inset;
+}
+.fb-fret.on::before {
+  background: var(--accent);
+  box-shadow: none;
+}
+.fb-note {
+  font-size: 8px;
+  font-weight: 600;
+  color: #fff;
+}
+.fb-scale {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  margin: -2px 0 2px;
+  font-size: 11px;
+}
+.fb-scale .link {
+  background: none;
+  border: none;
+  color: var(--accent2);
+  padding: 0;
+  font-size: 11px;
+  cursor: pointer;
+}
 .fb-numbers {
   display: grid;
   grid-template-columns: 34px 30px repeat(24, 1fr);
@@ -1096,4 +1134,110 @@ body.printing .at-cursors {
 .mx-eq input {
   width: 100%;
   min-width: 0;
+}
+
+/* Tuner */
+.warn-text {
+  color: var(--warn);
+}
+.tuner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.tuner-note {
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+.tuner-note.in-tune {
+  color: var(--ok);
+}
+.tuner-meter {
+  position: relative;
+  width: 100%;
+  height: 46px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.tuner-scale span {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  font-size: 9px;
+  color: var(--dim);
+}
+.tuner-zone {
+  position: absolute;
+  left: 47%;
+  width: 6%;
+  top: 16px;
+  bottom: 4px;
+  background: rgba(108, 192, 112, 0.25);
+}
+.tuner-needle {
+  position: absolute;
+  top: 14px;
+  bottom: 2px;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--accent);
+  transition: left 0.08s linear;
+}
+.tuner-needle.in-tune {
+  background: var(--ok);
+}
+.tuner-info {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  min-height: 1.4em;
+}
+.tuner-strings {
+  display: flex;
+  gap: 6px;
+}
+.tuner-string {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.tuner-string.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tuner-string.in-tune {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.tuner-a4 input {
+  width: 60px;
+}
+
+/* Chord & scale finder */
+.finder-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.finder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+.finder-list button {
+  text-align: left;
+}
+.finder-list button.active {
+  border-color: var(--accent2);
+  color: var(--accent2);
 }

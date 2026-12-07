@@ -22,6 +22,8 @@ import { TrainerDialog } from './dialogs/TrainerDialog';
 import { LyricsDialog } from './dialogs/LyricsDialog';
 import { ChordDialog } from './dialogs/ChordDialog';
 import { Mixer } from './Mixer';
+import { TunerDialog } from './dialogs/TunerDialog';
+import { FinderDialog } from './dialogs/FinderDialog';
 import {
   BendDialog,
   DynamicsDialog,
@@ -108,6 +110,10 @@ function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']
       return <TextDialog field={d.field} />;
     case 'chord':
       return <ChordDialog />;
+    case 'tuner':
+      return <TunerDialog />;
+    case 'finder':
+      return <FinderDialog tab={d.tab} />;
     case 'dynamics':
       return <DynamicsDialog />;
     case 'tuplet':

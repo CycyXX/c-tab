@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch } from 'immer';
 import type { DurationValue, Song, StaffView } from '../model/types';
 import { newSong } from '../model/factory';
+import type { ScaleChoice } from '../model/scales';
 
 enablePatches();
 
@@ -26,6 +27,8 @@ export interface ViewState {
   multiTrack: boolean;
   fretboard: boolean;
   mixer: boolean;
+  /** Scale shown on the fretboard (Tools > Scale Finder). */
+  scale: ScaleChoice | null;
   staff: StaffView | null;
 }
 
@@ -68,6 +71,8 @@ export type DialogState =
   | { type: 'palette' }
   | { type: 'trainer' }
   | { type: 'lyrics' }
+  | { type: 'tuner' }
+  | { type: 'finder'; tab: 'chords' | 'scales' }
   | { type: 'preferences' }
   | { type: 'reference' }
   | { type: 'print' }
@@ -114,7 +119,7 @@ export const useEditor = create<EditorState>()(() => ({
   cursor: { ...initialCursor },
   anchor: null,
   input: { duration: 8, dots: 0 },
-  view: { layout: 'page', zoom: 1, multiTrack: false, fretboard: true, mixer: false, staff: null },
+  view: { layout: 'page', zoom: 1, multiTrack: false, fretboard: true, mixer: false, scale: null, staff: null },
   play: { playing: false, ready: false, loop: false, metronome: false, countIn: false, preview: true, speed: 1, focus: false, trainer: { on: false, from: 0.6, to: 1, step: 0.05 }, time: 0, endTime: 0 },
   dialog: null,
   status: '',

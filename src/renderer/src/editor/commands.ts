@@ -613,6 +613,8 @@ export function setChord(name: string, shape: ChordShape | null | undefined, wri
     },
     { keepSelection: true },
   );
+  // Hear the chord that was written.
+  if (writeNotes && shape) editorHooks.noteEntered?.(s().cursor);
 }
 export const setDynamics = (d: Dynamic | undefined) => setBeatProp('Dynamics', 'dynamics', d, false);
 export const toggleStrum = (dir: 'up' | 'down') => setBeatProp('Strum', 'strum', dir);

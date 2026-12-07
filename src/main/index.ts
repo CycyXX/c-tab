@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, Menu, session } from 'electron';
 import { promises as fs, existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, normalize, extname, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -348,6 +348,16 @@ function start() {
   });
 
   app.whenReady().then(() => {
+    // Electron grants every permission by default. The app's own page may use the microphone
+    // (the tuner) and write to the clipboard (Copy as Text Tab); no other page gets anything.
+    const ownPage = (url: string) => url.startsWith('app://ctab/') || (!!process.env.ELECTRON_RENDERER_URL && url.startsWith(process.env.ELECTRON_RENDERER_URL));
+    session.defaultSession.setPermissionRequestHandler((wc, permission, done, details) => {
+      const audioOnly = permission === 'media' && (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === 'audio');
+      done((!!audioOnly || permission === 'clipboard-sanitized-write') && ownPage(wc.getURL()));
+    });
+    session.defaultSession.setPermissionCheckHandler(
+      (_wc, permission, origin) => (permission === 'media' || permission === 'clipboard-sanitized-write') && ownPage(origin + '/'),
+    );
     const root = normalize(join(here, '../renderer'));
     protocol.handle('app', async (req) => {
       let file: string;

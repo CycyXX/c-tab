@@ -30,6 +30,11 @@ The first `npm run dev`, `build` or `dist` downloads the built-in SoundFont (Mus
 ### Chords
 **Shift+C** names the chord on the beat (or the selected beats) and picks its diagram. Type a name such as Am, F#m7, Cadd9 or D/F#: C-Tab works out playable shapes for the track's tuning and capo and shows them as diagrams, easiest first (open shapes, then barre chords, then higher up the neck). It also offers the shape of the notes already on the beat, and names them when the dialog opens. Pick **No diagram** to show only the name. With **Write the chord's notes** on (the default for an empty beat), the shape's notes go into the beat. Each chord name has one diagram per track; the diagrams are listed at the top of the score, kept in Guitar Pro files and listed in the text tab ("Chords: Am x02210"). Changing the tuning with the pitches kept moves the diagrams too.
 
+### Tools
+- **Tuner** (Tools > Tuner, Ctrl+Shift+T) listens to the microphone or audio interface and shows the note, how many cents it is off, and which string of the current track (capo included) it is closest to. The reference pitch (A4 = 440 Hz) can be changed. Windows must allow desktop apps to use the microphone (Settings > Privacy & security > Microphone).
+- **Chord Finder** (Tools menu) shows every playable shape of a chord on the current track's tuning and capo. Double-click one to put the chord, its diagram and its notes at the cursor.
+- **Scale Finder** (Tools menu) shows a scale on the fretboard: its notes are marked on every string and its root is brighter, while you write. It also lists the scales that fit the selected notes (or the whole track), closest fit first. Hide it with the × above the fretboard.
+
 Every command is also in the menus, the effect palette (its buttons light up for the note under the cursor) and the clickable fretboard at the bottom (Alt+F).
 
 ### Copy and paste

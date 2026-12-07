@@ -176,6 +176,15 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
       ],
     },
     {
+      label: 'Tools',
+      submenu: [
+        item('Tuner…', 'tools.tuner', 'Ctrl+Shift+T'),
+        item('Chord Finder…', 'tools.chords'),
+        item('Scale Finder / Fretboard Scale…', 'tools.scales'),
+        item('Hide Fretboard Scale', 'tools.hideScale'),
+      ],
+    },
+    {
       label: 'Help',
       submenu: [item('Find a Command…', 'app.palette', 'Ctrl+Shift+P'), item('Keyboard Shortcuts', 'help.shortcuts', 'F1')],
     },
