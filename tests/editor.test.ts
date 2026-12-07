@@ -95,16 +95,27 @@ describe('note entry', () => {
     expect(getState().undoStack.length).toBe(1);
   });
 
-  it('pushes overflow into the next bar with a tie', () => {
+  it('shortens a new note that would run past the barline to the longest that fits', () => {
     cmd.setCursor({ string: 0 });
     cmd.setDuration(2);
     cmd.setFret(1);
     cmd.moveBeat(1);
     cmd.toggleDot();
-    cmd.setFret(2); // dotted half after a half: one quarter spills into bar 2
+    cmd.setFret(2); // dotted half after a half: only a half fits
     expect(beats(0, 0)).toBe('2:0/1 2:0/2');
-    expect(beats(0, 1)).toBe('4:0/2t');
+    expect(getState().song.tracks[0].bars[1].voices[0].beats.length).toBe(0);
     expect(voiceTicks(getState().song.tracks[0].bars[0].voices[0])).toBe(barTicks(getState().song.masterBars[0]));
+    // The chosen length stays for the next notes.
+    expect(getState().input).toMatchObject({ duration: 2, dots: 1 });
+    // A dotted value when that fits best: a whole note after a quarter becomes a dotted half.
+    cmd.setCursor({ bar: 1, beat: 0 });
+    cmd.setDuration(4);
+    cmd.toggleDot();
+    cmd.setFret(3);
+    cmd.moveBeat(1);
+    cmd.setDuration(1);
+    cmd.toggleRest();
+    expect(beats(0, 1)).toBe('4:0/3 2.:r');
   });
 
   it('undo and redo restore song and cursor', () => {
@@ -258,11 +269,14 @@ describe('batch 1 regressions', () => {
     cmd.updateMasterBars('ts', { num: 2, den: 4 }, 0);
     cmd.setDuration(1);
     cmd.toggleTriplet(); // whole-note triplet: 2560 ticks in a 1920-tick bar
-    cmd.setFret(5);
+    cmd.setFret(5); // a new note is shortened to fit
+    expect(beats(0, 0)).toBe('2:0/5');
+    cmd.setCursor({ bar: 0, beat: 0 });
+    cmd.insertBeat(); // an inserted beat keeps its length
     const st = getState();
     expect(st.song.masterBars.length).toBe(4);
-    expect(beats(0, 0)).toBe('1:0/5');
-    expect(st.song.tracks[0].bars[1].voices[0].beats.length).toBe(0);
+    expect(beats(0, 0)).toBe('1:r');
+    expect(beats(0, 1)).toBe('2:0/5');
   });
 
   it('stays dirty when an edit is merged into the step that was saved', () => {
@@ -460,8 +474,9 @@ describe('batch 3 regressions', () => {
     cmd.setDuration(2);
     cmd.setFret(0);
     cmd.moveBeat(1);
-    cmd.toggleDot();
-    cmd.setFret(1); // dotted half: a quarter spills into bar 2, tied
+    cmd.setFret(1);
+    cmd.setCursor({ bar: 0, beat: 1 });
+    cmd.toggleDot(); // the second half becomes dotted: a quarter spills into bar 2, tied
     expect(beats(0, 1)).toBe('4:0/1t');
     cmd.setCursor({ bar: 0, beat: 1 });
     cmd.setFret(12);

@@ -23,7 +23,7 @@ The first `npm run dev`, `build` or `dist` downloads the built-in SoundFont (Mus
 2. Double-click a track (or press F7) to set its strings, tuning (presets or any pitch per string), capo, sound and staff view. When you change the tuning of a track that already has notes, you choose whether to keep the pitches (notes are re-fretted) or keep the frets.
 3. Press F5 to set the title, artist, tempo and other song details.
 4. Move with the arrow keys and type fret numbers. Two digits typed quickly make one fret (1, 2 → 12). Choose the duration first with Ctrl+1…7 or + / −.
-5. If a bar is too short or too long, it is marked and the status bar warns you. Notes that overflow move on into the next bar, tied across the barline.
+5. A new note or rest that is longer than the space left in the bar is shortened to the longest length that fits (a whole note after a quarter in 4/4 becomes a dotted half); the length you picked stays for the next bar. If a bar is too short or too long, it is marked and the status bar warns you. When you make a note longer or insert one, the notes after it move on into the next bar, tied across the barline where needed.
 6. Press F6 for bar properties: time signature, key, tempo change, repeats and their count, alternate endings, section name and triplet feel. Time and key changes carry forward until the next change.
 7. Press **Enter** to start a new line at the bar under the cursor, and Enter again to remove it. Lines without a break of yours are filled automatically. Breaks are saved with the song and used for print and PDF. Copied bars bring their breaks along, except on the first pasted bar.
 

@@ -2,7 +2,7 @@
  * Editor commands: everything the keyboard, menus, toolbar and mouse can do to the song.
  */
 import type { Draft } from 'immer';
-import { longer, shorter, voiceFill } from '../model/durations';
+import { fitToBar, longer, shorter, voiceFill } from '../model/durations';
 import { clampCapo, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
 import { emptyBar, newTrack, type NewTrackOptions } from '../model/factory';
 import { MAX_FRET, placePitches } from '../model/pitch';
@@ -18,7 +18,7 @@ import {
   voiceOf,
 } from './ops';
 import { forEachBeatInRange, selectionRange, type Range } from './selection';
-import { clampCursor, edit, getState, setState, type Cursor } from './store';
+import { clampCursor, edit, getState, setState, type Cursor, type InputState } from './store';
 
 // ---------------------------------------------------------------------------------------
 // Helpers
@@ -219,6 +219,12 @@ export function typeDigit(digit: number) {
   setFret(fret, `digit:${key}`);
 }
 
+/** Rhythm for a beat appended at the cursor's bar: the input length, shortened to fit the bar. */
+function newRhythm(song: Song, c: Cursor, input: InputState) {
+  const want = { duration: input.duration, dots: input.dots || undefined, tuplet: input.tuplet };
+  return fitToBar(want, voiceOf(song, c.track, c.bar, c.voice) as Voice, song.masterBars[c.bar]);
+}
+
 export function setFret(fret: number, mergeKey?: string) {
   const { input } = s();
   edit(
@@ -226,12 +232,7 @@ export function setFret(fret: number, mergeKey?: string) {
     (song, c) => {
       const v = voiceOf(song as Song, c.track, c.bar, c.voice);
       if (c.beat >= v.beats.length) {
-        v.beats.push({
-          duration: input.duration,
-          dots: input.dots || undefined,
-          tuplet: input.tuplet,
-          notes: [{ string: c.string, fret }],
-        } as Beat);
+        v.beats.push({ ...newRhythm(song as Song, c, input), notes: [{ string: c.string, fret }] } as Beat);
         c.beat = v.beats.length - 1;
         reflowVoice(song as Song, c.track, c.voice, c.bar);
       } else {
@@ -329,7 +330,7 @@ export function toggleRest() {
   edit('Rest', (song, c) => {
     const v = voiceOf(song as Song, c.track, c.bar, c.voice);
     if (c.beat >= v.beats.length) {
-      v.beats.push({ duration: input.duration, dots: input.dots || undefined, tuplet: input.tuplet, notes: [] } as Beat);
+      v.beats.push({ ...newRhythm(song as Song, c, input), notes: [] } as Beat);
       c.beat = v.beats.length - 1;
       reflowVoice(song as Song, c.track, c.voice, c.bar);
       // Move on so rests can be typed in a row.
@@ -586,7 +587,7 @@ export function setChord(name: string, shape: ChordShape | null | undefined, wri
       const v = voiceOf(song as Song, c.track, c.bar, c.voice);
       let added = false;
       if (!r && name && c.beat >= v.beats.length) {
-        v.beats.push({ duration: input.duration, dots: input.dots || undefined, tuplet: input.tuplet, notes: [] } as Beat);
+        v.beats.push({ ...newRhythm(song as Song, c, input), notes: [] } as Beat);
         c = { ...c, beat: v.beats.length - 1 };
         added = true;
       }

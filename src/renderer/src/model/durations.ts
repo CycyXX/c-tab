@@ -65,6 +65,18 @@ export function shorter(d: DurationValue): DurationValue {
 }
 
 /**
+ * The rhythm of a beat added at the end of a voice: the chosen one, or, when that would run
+ * past the end of the bar, the longest plain or dotted value that fills the space left (no
+ * note is split across the barline). A full bar, or less than a 64th left, keeps the chosen one.
+ */
+export function fitToBar<R extends Pick<Beat, 'duration' | 'dots' | 'tuplet'>>(want: R, voice: Voice, mb: Pick<MasterBar, 'num' | 'den'>): R | Pick<Beat, 'duration' | 'dots'> {
+  const room = barTicks(mb) - voiceTicks(voice);
+  if (room < TICK_EPS || beatTicks(want) <= room + TICK_EPS) return want;
+  const fit = ticksToDurations(room)[0];
+  return fit ? { duration: fit.duration, dots: fit.dots || undefined } : want;
+}
+
+/**
  * Splits a tick span into the fewest plain (possibly dotted) durations, longest first.
  * Used to fill the rest of a bar with rests.
  */
