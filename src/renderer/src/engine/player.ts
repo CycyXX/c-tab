@@ -153,13 +153,20 @@ export class Player {
     if (editorHooks.noteEntered) editorHooks.noteEntered = null;
   }
 
+  /**
+   * Hands the playback options to alphaTab, only those that changed: setting the speed makes
+   * the synthesizer seek to where it is, which cuts off every sounding note, even when the
+   * speed stays the same (so toggling the metronome during playback would interrupt the sound).
+   */
   applyOptions() {
     const { play } = getState();
-    this.api.metronomeVolume = play.metronome ? 1 : 0;
-    this.api.countInVolume = play.countIn ? 1 : 0;
-    this.api.playbackSpeed = play.speed;
+    const metronome = play.metronome ? 1 : 0;
+    if (this.api.metronomeVolume !== metronome) this.api.metronomeVolume = metronome;
+    const countIn = play.countIn ? 1 : 0;
+    if (this.api.countInVolume !== countIn) this.api.countInVolume = countIn;
+    if (Math.abs(this.api.playbackSpeed - play.speed) > 1e-6) this.api.playbackSpeed = play.speed;
     sendPlaybackSpeed(play.speed);
-    this.api.isLooping = play.loop;
+    if (this.api.isLooping !== play.loop) this.api.isLooping = play.loop;
     if (this.audio) this.audio.playbackRate = this.referenceRate();
     this.applyMix();
   }
