@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- C-Tab app icon: tab strings with an orange C and a note in its opening. -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#1c1d22"/>
+  <g stroke="#9aa0ab" stroke-width="7" stroke-linecap="round" opacity="0.5">
+    <line x1="44" y1="82" x2="212" y2="82"/>
+    <line x1="44" y1="114" x2="212" y2="114"/>
+    <line x1="44" y1="146" x2="212" y2="146"/>
+    <line x1="44" y1="178" x2="212" y2="178"/>
+  </g>
+  <path d="M 172.5 85.5 A 66 66 0 1 0 172.5 178.5" fill="none" stroke="#e8833a" stroke-width="32" stroke-linecap="round"/>
+  <circle cx="190" cy="132" r="17" fill="#ffffff"/>
+</svg>

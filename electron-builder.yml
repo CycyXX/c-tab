@@ -21,7 +21,9 @@ fileAssociations:
     name: C-Tab Song
     description: C-Tab song
     role: Editor
+# build/icon.ico is made from build/icon.svg by `npm run icon`.
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch: [x64]
@@ -33,3 +35,5 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: C-Tab
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
