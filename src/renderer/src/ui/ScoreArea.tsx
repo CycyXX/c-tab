@@ -3,7 +3,7 @@ import { ScoreView } from '../engine/scoreView';
 import { Player } from '../engine/player';
 import { sendTrackEffects } from '../engine/fx/bridge';
 import { runtime } from '../app/runtime';
-import { getState, setState, useEditor, type EditorState } from '../editor/store';
+import { getState, setState, useEditor, type EditorState, type ViewState } from '../editor/store';
 import { selectionRange } from '../editor/selection';
 import { setCursor } from '../editor/commands';
 import type { Song } from '../model/types';
@@ -18,6 +18,11 @@ function chain(a: (() => void) | null | undefined, b: () => void): () => void {
 
 function visibleTracks(s: EditorState): number[] {
   return s.view.multiTrack ? s.song.tracks.map((_, i) => i) : [s.cursor.track];
+}
+
+/** The view settings the score is rendered with (panels, page count and the like are not). */
+function renderKey(v: ViewState): string {
+  return `${v.layout}|${v.zoom}`;
 }
 
 /** True when only mixer settings (volume, pan, mute, solo) changed: no re-render needed. */
@@ -44,10 +49,18 @@ export function ScoreArea() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const paperRef = useRef<HTMLDivElement>(null);
+  const sheetsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const scroll = scrollRef.current!;
-    const view = new ScoreView(hostRef.current!, overlayRef.current!, scroll);
+    const view = new ScoreView({
+      host: hostRef.current!,
+      overlay: overlayRef.current!,
+      scroll,
+      paper: paperRef.current!,
+      sheets: sheetsRef.current!,
+    });
     const player = new Player(view);
     runtime.view = view;
     runtime.player = player;
@@ -92,11 +105,14 @@ export function ScoreArea() {
       // Reverb and delay go straight to the synthesizer, without a re-render.
       if (s.song.tracks !== prev.song.tracks) sendTrackEffects(s.song.tracks);
       const tracksChanged = visibleTracks(s).join() !== visibleTracks(prev).join();
-      if (s.song !== prev.song || s.view !== prev.view || tracksChanged) {
-        if (s.song !== prev.song && s.view === prev.view && !tracksChanged && mixerOnlyChange(prev.song, s.song)) {
+      const viewChanged = renderKey(s.view) !== renderKey(prev.view);
+      if (s.song !== prev.song || viewChanged || tracksChanged) {
+        if (s.song !== prev.song && !viewChanged && !tracksChanged && mixerOnlyChange(prev.song, s.song)) {
           applyMixer(s);
         } else render(s);
       } else if (s.play.focus !== prev.play.focus || (s.play.focus && s.cursor.track !== prev.cursor.track)) applyMixer(s);
+      // Pages side by side: the sheets move, the score is not rendered again.
+      if (s.view.pages !== prev.view.pages) view.setPages(s.view.pages);
       if (s.cursor !== prev.cursor || s.anchor !== prev.anchor) {
         followCursor = true;
         drawOverlay();
@@ -181,7 +197,8 @@ export function ScoreArea() {
 
   return (
     <div className="score-scroll" ref={scrollRef} tabIndex={-1}>
-      <div className="score-page" onMouseDown={onMouseDown} onDoubleClick={onDoubleClick}>
+      <div className="score-page" ref={paperRef} onMouseDown={onMouseDown} onDoubleClick={onDoubleClick}>
+        <div className="sheets" ref={sheetsRef} />
         <div className="at-host" ref={hostRef} />
         <div className="overlay" ref={overlayRef} />
       </div>

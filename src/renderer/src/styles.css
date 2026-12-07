@@ -187,12 +187,33 @@ input.invalid {
 }
 
 .sidebar {
-  width: 260px;
+  position: relative;
+  flex-shrink: 0;
   background: var(--bg2);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+/* The side bar's right edge, dragged to resize it (as in VS Code). */
+.sash {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.sash:hover,
+body.resizing .sash {
+  background: var(--accent2);
+  transition: background 0.1s 0.15s;
+}
+body.resizing,
+body.resizing * {
+  cursor: col-resize !important;
+  user-select: none;
 }
 .panel-title {
   display: flex;
@@ -207,6 +228,26 @@ input.invalid {
 .track-list {
   overflow-y: auto;
   max-height: 60%;
+}
+.track-list.alone {
+  flex: 1;
+  max-height: none;
+}
+/* × that hides a panel */
+button.panel-close {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--dim);
+  font-size: 15px;
+  line-height: 18px;
+  border-radius: 3px;
+}
+button.panel-close:hover:not(:disabled) {
+  background: var(--bg3);
+  color: var(--text);
 }
 .track-row {
   display: flex;
@@ -332,6 +373,30 @@ input.invalid {
   cursor: text;
   user-select: none;
 }
+/* Page layout: A4 sheets, one or more side by side (width and height set by ScoreView). */
+.score-page.paged {
+  background: none;
+  box-shadow: none;
+  min-height: 0;
+  margin: 24px auto;
+}
+.sheets {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sheet {
+  position: absolute;
+  background: var(--paper);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+.page-no {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: #9a9a9a;
+}
 .at-host {
   position: relative;
 }
@@ -381,10 +446,24 @@ body:not(.playing) .at-cursors {
 /* ---------------------------------------------------------------- fretboard */
 
 .fretboard {
+  position: relative;
   background: #2b2118;
   border-top: 1px solid var(--line);
-  padding: 6px 10px 2px;
+  padding: 6px 30px 2px 10px;
   user-select: none;
+}
+.fretboard > .panel-close,
+.mixer-panel > .panel-close {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+}
+.mixer-panel {
+  position: relative;
+  flex-shrink: 0;
+}
+.mixer-panel > .mixer {
+  padding-right: 30px;
 }
 .fb-grid {
   display: grid;
@@ -856,6 +935,8 @@ body.printing .fretboard,
 body.printing .statusbar,
 body.printing .overlay,
 body.printing .beat-counter,
+body.printing .sheets,
+body.printing .mixer-panel,
 body.printing .at-cursors {
   display: none !important;
 }
@@ -878,6 +959,8 @@ body.printing .at-cursors {
   .fretboard,
   .statusbar,
   .overlay,
+  .sheets,
+  .mixer-panel,
   .modal-backdrop,
   .at-cursors {
     display: none !important;
@@ -889,6 +972,7 @@ body.printing .at-cursors {
   .score-page {
     margin: 0 !important;
     width: auto !important;
+    height: auto !important;
     box-shadow: none !important;
   }
   /* alphaTab places every system absolutely; let them flow so pages break between systems. */
@@ -1240,4 +1324,71 @@ body.printing .at-cursors {
 .finder-list button.active {
   border-color: var(--accent2);
   color: var(--accent2);
+}
+
+/* ---------------------------------------------------------------- layout controls */
+
+.layout-controls {
+  position: relative;
+}
+.tb.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+}
+.tb.icon svg {
+  display: block;
+}
+.layout-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 50;
+  min-width: 290px;
+  padding: 4px 0;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+.lm-title {
+  padding: 6px 12px 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+button.lm-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 12px 4px 8px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+button.lm-item:hover:not(:disabled) {
+  background: var(--bg3);
+}
+.lm-check {
+  width: 16px;
+  text-align: center;
+  color: var(--accent);
+}
+.lm-label {
+  flex: 1;
+}
+.lm-item.indent .lm-label {
+  padding-left: 16px;
+}
+.lm-keys {
+  color: var(--dim);
+  font-size: 11px;
+}
+.lm-sep {
+  margin: 4px 0;
+  border-top: 1px solid var(--line);
 }

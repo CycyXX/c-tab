@@ -4,6 +4,7 @@ import { DRUM_LANES, drumLaneName } from '../model/instruments';
 import { pitchName } from '../model/pitch';
 import { edit, setState } from '../editor/store';
 import { NOTE_NAMES, scaleDegree, scaleLabel } from '../model/scales';
+import { PanelClose } from './PanelClose';
 
 const FRETS = 24;
 const INLAYS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
@@ -20,6 +21,7 @@ export function Fretboard() {
   if (track.kind === 'drums') {
     return (
       <div className="fretboard drums">
+        <PanelClose command="view.fretboard" name="the drum pads" />
         {track.tuning.map((id, lane) => {
           const on = !!beat?.notes.some((n) => n.string === lane);
           return (
@@ -42,6 +44,7 @@ export function Fretboard() {
   const strings = track.tuning;
   return (
     <div className="fretboard" onMouseDown={(e) => e.preventDefault()}>
+      <PanelClose command="view.fretboard" name="the fretboard" />
       {scale && (
         <div className="fb-scale">
           <button className="link" title="Change the scale" onClick={() => setState({ dialog: { type: 'finder', tab: 'scales' } })}>

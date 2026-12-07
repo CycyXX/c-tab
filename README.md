@@ -37,6 +37,11 @@ The first `npm run dev`, `build` or `dist` downloads the built-in SoundFont (Mus
 
 Every command is also in the menus, the effect palette (its buttons light up for the note under the cursor) and the clickable fretboard at the bottom (Alt+F).
 
+### Layout
+- **Panels** can be shown and hidden like in VS Code: the toolbar, the note palette, the side bar (with its Tracks and Sections lists), the fretboard, the mixer and the status bar. Use **View > Panels**, the layout buttons at the right of the toolbar (side bar, fretboard, mixer, and ⋯ for all panels), or the × in a panel's corner. **Ctrl+B** shows or hides the side bar. **Alt+Z** hides every panel to leave the score alone in the window, and brings them back. Drag the side bar's right edge to make it wider or narrower (double-click it for the default width).
+- The **page layout** shows the score on A4 sheets, always as wide as a sheet of paper whatever the size of the window, so the lines break as they would when printed. A line of music never runs over two sheets. Show **one page**, **two pages side by side**, or **as many pages as fit** the window (toolbar, or View > Pages Side by Side). The horizontal layout puts the whole song on one long line.
+- The panels, the layout, the pages option and the zoom are kept for the next time you open C-Tab.
+
 ### Copy and paste
 Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several tracks, whole bars are selected.
 - **Ctrl+V** overwrites at the cursor. **Ctrl+Shift+V** inserts.
@@ -116,6 +121,7 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Metronome, count-in, slower / faster | C, Ctrl+Shift+M, F8 / F9 |
 | Tab + notation / tab / notation | Alt+1 / 2 / 3 |
 | Page / horizontal layout, all tracks | Alt+4 / 5, Alt+M |
+| Side bar, fretboard, mixer, all panels | Ctrl+B, Alt+F, Alt+X, Alt+Z |
 | Zoom | Ctrl+= / Ctrl+− / Ctrl+0 |
 
 ## Limitations

@@ -2,6 +2,7 @@ import { selectTrack, updateTrack, type TrackPatch } from '../editor/commands';
 import { setState, useEditor } from '../editor/store';
 import { EQ_RANGE_DB, trackEffects } from '../model/instruments';
 import type { Track } from '../model/types';
+import { PanelClose } from './PanelClose';
 
 const pct = (v: number) => `${Math.round(v * 100)} %`;
 const panText = (p: number) => (Math.abs(p) < 0.005 ? 'C' : `${p < 0 ? 'L' : 'R'}${Math.round(Math.abs(p) * 100)}`);
@@ -134,10 +135,13 @@ export function Mixer() {
   const tracks = useEditor((s) => s.song.tracks);
   const current = useEditor((s) => s.cursor.track);
   return (
-    <div className="mixer" role="region" aria-label="Mixer">
-      {tracks.map((t, i) => (
-        <Strip key={t.id} track={t} index={i} current={i === current} />
-      ))}
+    <div className="mixer-panel">
+      <div className="mixer" role="region" aria-label="Mixer">
+        {tracks.map((t, i) => (
+          <Strip key={t.id} track={t} index={i} current={i === current} />
+        ))}
+      </div>
+      <PanelClose command="view.mixer" name="the mixer" />
     </div>
   );
 }

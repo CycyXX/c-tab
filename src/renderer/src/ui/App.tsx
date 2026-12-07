@@ -38,7 +38,15 @@ import {
   TextDialog,
   TupletDialog,
   loadReference,
+  saveSetting,
 } from './dialogs/MiscDialogs';
+import { readSavedView, sidebarShown, type SavedView } from '../../../shared/view';
+import type { ViewState } from '../editor/store';
+
+/** The part of the view kept between sessions. */
+function savedView(v: ViewState): SavedView {
+  return { panels: v.panels, sidebarWidth: v.sidebarWidth, pages: v.pages, layout: v.layout, zoom: v.zoom };
+}
 
 /** Menu commands that still run while a dialog is open (the dialog's values could go stale otherwise). */
 const MENU_DURING_DIALOG = new Set(['file.saveAndClose', 'file.openPath']);
@@ -145,8 +153,7 @@ function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']
 }
 
 export function App() {
-  const fretboard = useEditor((s) => s.view.fretboard);
-  const mixer = useEditor((s) => s.view.mixer);
+  const panels = useEditor((s) => s.view.panels);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown, true);
@@ -176,8 +183,28 @@ export function App() {
       else runtime.player?.setReference(null);
     });
 
+    // The window layout (panels, page view, zoom) is saved shortly after each change; the
+    // View menu shows its checkmarks from the saved copy.
+    let savedJson = '';
+    let saveTimer = 0;
+    const unsubView = useEditor.subscribe((s, p) => {
+      if (s.view === p.view) return;
+      const json = JSON.stringify(savedView(s.view));
+      if (json === savedJson) return;
+      clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(() => {
+        savedJson = json;
+        void saveSetting('view', JSON.parse(json));
+      }, 300);
+    });
+
     // Sound preferences. The SoundFont itself is loaded by the ScoreView (soundFont.ts).
     void window.ctab.getSettings().then((settings) => {
+      if (settings.view) {
+        const v = readSavedView(settings.view);
+        savedJson = JSON.stringify(v);
+        setState({ view: { ...getState().view, ...v } });
+      }
       setKeymapOverrides(settings.keymap as KeymapOverrides | undefined);
       if (settings.notePreview === false) setState({ play: { ...getState().play, preview: false } });
       const tr = settings.trainer as { from?: unknown; to?: unknown; step?: unknown } | undefined;
@@ -218,24 +245,26 @@ export function App() {
       unsub();
       unsubRef();
       unsubPlay();
+      unsubView();
+      clearTimeout(saveTimer);
     };
   }, []);
 
   return (
     <ErrorBoundary label="C-Tab">
       <div className="app">
-        <Toolbar />
-        <Palette />
+        {panels.toolbar && <Toolbar />}
+        {panels.palette && <Palette />}
         <div className="main">
-          <Sidebar />
+          {sidebarShown(panels) && <Sidebar />}
           <div className="center">
             <ScoreArea />
             <BeatCounter />
-            {mixer && <Mixer />}
-            {fretboard && <Fretboard />}
+            {panels.mixer && <Mixer />}
+            {panels.fretboard && <Fretboard />}
           </div>
         </div>
-        <StatusBar />
+        {panels.statusBar && <StatusBar />}
         <Dialogs />
       </div>
     </ErrorBoundary>

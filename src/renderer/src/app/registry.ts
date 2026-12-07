@@ -2,6 +2,7 @@ import * as cmd from '../editor/commands';
 import * as clip from '../editor/clipboard';
 import { getState, redo, setState, undo, type DialogState, type ViewState } from '../editor/store';
 import type { DurationValue, StaffView } from '../model/types';
+import { toggleAllPanels, togglePanel, ZOOM, type PageMode, type PanelId, type Panels } from '../../../shared/view';
 import * as files from './files';
 import { runtime } from './runtime';
 
@@ -15,6 +16,22 @@ const open = (dialog: DialogState) => () => setState({ dialog });
 
 function setView(p: Partial<ViewState>) {
   setState({ view: { ...getState().view, ...p } });
+}
+
+/** Panels open before "Hide all panels", brought back by running it again. */
+let panelsBeforeHiding: Panels | null = null;
+
+function panel(id: PanelId) {
+  return () => {
+    panelsBeforeHiding = null;
+    setView({ panels: togglePanel(getState().view.panels, id) });
+  };
+}
+
+function hideAllPanels() {
+  const r = toggleAllPanels(getState().view.panels, panelsBeforeHiding);
+  panelsBeforeHiding = r.before;
+  setView({ panels: r.panels });
 }
 
 function setPlay(p: Partial<ReturnType<typeof getState>['play']>) {
@@ -227,16 +244,29 @@ export const COMMANDS: Record<string, CommandDef> = {
   // View
   'view.staff': { label: 'Staff view', group: 'View', run: (v) => cmd.setStaffView((v as StaffView) ?? 'both') },
   'view.layout': { label: 'Layout', group: 'View', run: (v) => setView({ layout: v === 'horizontal' ? 'horizontal' : 'page' }) },
+  'view.pages': {
+    label: 'Pages side by side',
+    group: 'View',
+    // Choosing how pages are shown also switches to the page layout.
+    run: (v) => setView({ layout: 'page', pages: v === 'two' || v === 'fit' ? (v as PageMode) : 'one' }),
+  },
   'view.multiTrack': { label: 'Show all tracks', group: 'View', run: () => setView({ multiTrack: !getState().view.multiTrack }) },
-  'view.zoomIn': { label: 'Zoom in', group: 'View', run: () => setView({ zoom: Math.min(2.5, round(getState().view.zoom + 0.1)) }) },
-  'view.zoomOut': { label: 'Zoom out', group: 'View', run: () => setView({ zoom: Math.max(0.5, round(getState().view.zoom - 0.1)) }) },
+  'view.zoomIn': { label: 'Zoom in', group: 'View', run: () => setView({ zoom: Math.min(ZOOM.max, round(getState().view.zoom + 0.1)) }) },
+  'view.zoomOut': { label: 'Zoom out', group: 'View', run: () => setView({ zoom: Math.max(ZOOM.min, round(getState().view.zoom - 0.1)) }) },
   'view.zoomReset': { label: 'Reset zoom', group: 'View', run: () => setView({ zoom: 1 }) },
   'tools.tuner': { label: 'Tuner (microphone)', group: 'Tools', run: open({ type: 'tuner' }) },
   'tools.chords': { label: 'Chord finder', group: 'Tools', run: open({ type: 'finder', tab: 'chords' }) },
   'tools.scales': { label: 'Scale finder / fretboard scale', group: 'Tools', run: open({ type: 'finder', tab: 'scales' }) },
   'tools.hideScale': { label: 'Hide fretboard scale', group: 'Tools', run: () => setView({ scale: null }) },
-  'view.mixer': { label: 'Mixer', group: 'View', run: () => setView({ mixer: !getState().view.mixer }) },
-  'view.fretboard': { label: 'Fretboard', group: 'View', run: () => setView({ fretboard: !getState().view.fretboard }) },
+  'view.mixer': { label: 'Show / hide mixer', group: 'View', run: panel('mixer') },
+  'view.fretboard': { label: 'Show / hide fretboard', group: 'View', run: panel('fretboard') },
+  'view.sidebar': { label: 'Show / hide side bar', group: 'View', run: panel('sidebar') },
+  'view.tracks': { label: 'Show / hide tracks list', group: 'View', run: panel('tracks') },
+  'view.sections': { label: 'Show / hide sections list', group: 'View', run: panel('sections') },
+  'view.toolbar': { label: 'Show / hide toolbar', group: 'View', run: panel('toolbar') },
+  'view.palette': { label: 'Show / hide note palette', group: 'View', run: panel('palette') },
+  'view.statusBar': { label: 'Show / hide status bar', group: 'View', run: panel('statusBar') },
+  'view.hidePanels': { label: 'Hide all panels / show them again', group: 'View', run: hideAllPanels },
   'help.shortcuts': { label: 'Keyboard shortcuts', group: 'Help', run: open({ type: 'shortcuts' }) },
   'app.palette': { label: 'Find a command', group: 'Help', run: open({ type: 'palette' }) },
 };

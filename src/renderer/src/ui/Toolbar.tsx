@@ -2,6 +2,7 @@ import { runCommand } from '../app/registry';
 import { shortcutFor } from '../app/keymap';
 import { useEditor } from '../editor/store';
 import type { Beat, DurationValue, Note } from '../model/types';
+import { LayoutControls } from './LayoutControls';
 
 function tip(label: string, command: string, arg?: unknown) {
   const k = shortcutFor(command, arg);
@@ -131,9 +132,16 @@ export function Toolbar() {
           title="Layout (Alt+4/5)"
           onChange={(e) => runCommand('view.layout', e.target.value)}
         >
-          <option value="page">Page</option>
+          <option value="page">Page (A4)</option>
           <option value="horizontal">Horizontal</option>
         </select>
+        {view.layout === 'page' && (
+          <select value={view.pages} title="A4 sheets side by side" onChange={(e) => runCommand('view.pages', e.target.value)}>
+            <option value="one">1 page</option>
+            <option value="two">2 pages</option>
+            <option value="fit">Fit pages</option>
+          </select>
+        )}
         <Btn label="All tracks" title="Show all tracks" command="view.multiTrack" active={view.multiTrack} className="text" />
         <Btn label="−" title="Zoom out" command="view.zoomOut" />
         <span className="zoom" title="Zoom">
@@ -144,6 +152,7 @@ export function Toolbar() {
       <div className="group right">
         <Btn label="?" title="Keyboard shortcuts" command="help.shortcuts" />
       </div>
+      <LayoutControls />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { applyPatches, enablePatches, produceWithPatches, type Draft, type Patch
 import type { DurationValue, Song, StaffView } from '../model/types';
 import { newSong } from '../model/factory';
 import type { ScaleChoice } from '../model/scales';
+import { DEFAULT_VIEW, type LayoutMode, type PageMode, type Panels } from '../../../shared/view';
 
 enablePatches();
 
@@ -22,11 +23,14 @@ export interface InputState {
 }
 
 export interface ViewState {
-  layout: 'page' | 'horizontal';
+  layout: LayoutMode;
+  /** A4 sheets shown side by side in the page layout. */
+  pages: PageMode;
   zoom: number;
   multiTrack: boolean;
-  fretboard: boolean;
-  mixer: boolean;
+  /** Panels on screen (View > Panels). */
+  panels: Panels;
+  sidebarWidth: number;
   /** Scale shown on the fretboard (Tools > Scale Finder). */
   scale: ScaleChoice | null;
   staff: StaffView | null;
@@ -122,7 +126,7 @@ export const useEditor = create<EditorState>()(() => ({
   cursor: { ...initialCursor },
   anchor: null,
   input: { duration: 8, dots: 0 },
-  view: { layout: 'page', zoom: 1, multiTrack: false, fretboard: true, mixer: false, scale: null, staff: null },
+  view: { ...DEFAULT_VIEW, multiTrack: false, scale: null, staff: null },
   play: { playing: false, ready: false, loop: false, metronome: false, countIn: false, preview: true, speed: 1, focus: false, trainer: { on: false, from: 0.6, to: 1, step: 0.05 }, time: 0, endTime: 0 },
   dialog: null,
   status: '',

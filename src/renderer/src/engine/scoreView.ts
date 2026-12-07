@@ -7,8 +7,63 @@ import { toAlphaTab, type BeatRef, type ConvertedScore } from './toAlphaTab';
 import { installMasterFx } from './masterFx';
 import { installWorkerCapture } from './fx/bridge';
 import { loadInitialSoundFont } from './soundFont';
+import { A4, PAGE_GAP, PAGE_MARGIN, pageColumns, pageOrigin, paginate, spreadSize } from './pages';
+import type { PageMode } from '../../../shared/view';
 
 type Bounds = { x: number; y: number; w: number; h: number };
+
+/** The elements the score is shown in. */
+export interface ScoreElements {
+  /** alphaTab's container. */
+  host: HTMLElement;
+  /** Cursor and selection layer, over the host. */
+  overlay: HTMLElement;
+  /** The scrolling viewport. */
+  scroll: HTMLElement;
+  /** Holds the host, the overlay and the sheets; sized to all the sheets in the page layout. */
+  paper: HTMLElement;
+  /** Layer behind the score where the A4 sheets are drawn. */
+  sheets: HTMLElement;
+}
+
+/** Where one block of alphaTab's output was put on the sheets. */
+interface Move {
+  y: number;
+  h: number;
+  dx: number;
+  dy: number;
+}
+
+/** Score padding: the page layout keeps the sheet's side margins, the horizontal layout a small border. */
+const PAGE_PADDING = [PAGE_MARGIN, PAGE_MARGIN / 2, PAGE_MARGIN, PAGE_MARGIN / 2];
+const STRIP_PADDING = [24, 24, 24, 24];
+
+function moveRect(b: { x: number; y: number } | undefined, dx: number, dy: number) {
+  if (!b) return;
+  b.x += dx;
+  b.y += dy;
+}
+
+/** Moves a system's bounds and everything in it (bars, beats, notes) by dx, dy. */
+function moveSystem(sys: alphaTab.rendering.StaffSystemBounds, dx: number, dy: number) {
+  moveRect(sys.realBounds, dx, dy);
+  moveRect(sys.visualBounds, dx, dy);
+  for (const mb of sys.bars) {
+    moveRect(mb.realBounds, dx, dy);
+    moveRect(mb.visualBounds, dx, dy);
+    moveRect(mb.lineAlignedBounds, dx, dy);
+    for (const bar of mb.bars) {
+      moveRect(bar.realBounds, dx, dy);
+      moveRect(bar.visualBounds, dx, dy);
+      for (const beat of bar.beats) {
+        moveRect(beat.realBounds, dx, dy);
+        moveRect(beat.visualBounds, dx, dy);
+        beat.onNotesX += dx;
+        for (const n of beat.notes ?? []) moveRect(n.noteHeadBounds, dx, dy);
+      }
+    }
+  }
+}
 
 interface BarGeom {
   /** Whole bar area (all staves of the track). */
@@ -66,11 +121,29 @@ export class ScoreView {
   /** Called right after a new score (and its MIDI) has been handed to alphaTab. */
   onScoreLoaded: (() => void) | null = null;
 
-  constructor(
-    private readonly host: HTMLElement,
-    private readonly overlay: HTMLElement,
-    scrollElement: HTMLElement,
-  ) {
+  private readonly host: HTMLElement;
+  private readonly overlay: HTMLElement;
+  private readonly scroll: HTMLElement;
+  private readonly paper: HTMLElement;
+  private readonly sheets: HTMLElement;
+  /** Position and size of each block alphaTab laid out (its result id), before it was put on a sheet. */
+  private blocks = new Map<string, Bounds>();
+  /** How far each system's bounds have been moved onto its sheet. */
+  private moved = new WeakMap<object, { dx: number; dy: number }>();
+  private paged = false;
+  private pages: PageMode = 'one';
+  private zoom = 1;
+  private pageCount = 0;
+  private columns = 0;
+  private printing = false;
+  private resizeObserver: ResizeObserver;
+
+  constructor({ host, overlay, scroll: scrollElement, paper, sheets }: ScoreElements) {
+    this.host = host;
+    this.overlay = overlay;
+    this.scroll = scrollElement;
+    this.paper = paper;
+    this.sheets = sheets;
     const base = document.baseURI;
     // Must run before alphaTab creates its AudioContext and synthesizer worker.
     installMasterFx();
@@ -116,6 +189,22 @@ export class ScoreView {
     if (synth?.isReady) loadSoundFont();
     else synth?.ready.on(loadSoundFont);
     this.api.customScrollHandler = this.playbackOnlyScrolling();
+
+    // Note where alphaTab puts each block (title, each line of music…): the page layout then
+    // moves the blocks onto A4 sheets.
+    const facade = this.api.uiFacade as unknown as { beginAppendRenderResults(r: alphaTab.rendering.RenderFinishedEventArgs | null): void };
+    const append = facade.beginAppendRenderResults.bind(facade);
+    facade.beginAppendRenderResults = (r) => {
+      if (r) this.blocks.set(r.id, { x: r.x, y: r.y, w: r.width, h: r.height });
+      append(r);
+    };
+    // "As many pages as fit": a wider or narrower window changes how many sheets fit in a row.
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.paged && this.pages === 'fit' && !this.printing && !this.busy && this.pageCount > 0) {
+        if (this.columnsFor(this.pageCount) !== this.columns) this.relayoutPages();
+      }
+    });
+    this.resizeObserver.observe(scrollElement);
   }
 
   /**
@@ -151,7 +240,104 @@ export class ScoreView {
 
   destroy() {
     cancelAnimationFrame(this.frame);
+    this.resizeObserver.disconnect();
     this.api.destroy();
+  }
+
+  /** Shows one sheet, two, or as many as fit side by side; moves the sheets without rendering again. */
+  setPages(mode: PageMode) {
+    if (mode === this.pages) return;
+    this.pages = mode;
+    // A render on its way lays the sheets out itself.
+    if (this.paged && !this.printing && !this.busy && this.pageCount > 0) this.relayoutPages();
+  }
+
+  private relayoutPages() {
+    this.layoutPages();
+    this.buildIndex();
+    this.onRendered?.();
+  }
+
+  private columnsFor(pages: number): number {
+    const pageWidth = Math.round(A4.width * this.zoom);
+    return pageColumns(this.pages, pageWidth, this.scroll.clientWidth - 2 * PAGE_GAP, pages);
+  }
+
+  /**
+   * Puts alphaTab's blocks onto A4 sheets, never cutting a line of music between two sheets,
+   * and moves their bounds the same way, so clicks, the edit cursor and the playback cursor
+   * still find every bar and note.
+   */
+  private layoutPages() {
+    const surface = this.host.querySelector<HTMLElement>('.at-surface');
+    if (!surface) return;
+    const z = this.zoom;
+    const pageWidth = Math.round(A4.width * z);
+    const pageHeight = Math.round(A4.height * z);
+    const items: { el: HTMLElement; b: Bounds }[] = [];
+    for (const el of Array.from(surface.children) as HTMLElement[]) {
+      const id = (el as unknown as { layoutResultId?: string }).layoutResultId;
+      const b = id !== undefined ? this.blocks.get(id) : undefined;
+      if (b) items.push({ el, b });
+    }
+    items.sort((a, b) => a.b.y - b.b.y);
+    const { placements, pages } = paginate(
+      items.map((i) => ({ y: i.b.y, h: i.b.h })),
+      pageHeight,
+      Math.round(PAGE_MARGIN * z),
+    );
+    const columns = this.columnsFor(pages);
+    const moves: Move[] = items.map(({ el, b }, i) => {
+      const o = pageOrigin(placements[i].page, columns, pageWidth, pageHeight);
+      const x = o.x + b.x;
+      const y = o.y + placements[i].y;
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      return { y: b.y, h: b.h, dx: x - b.x, dy: y - b.y };
+    });
+    this.moveBounds(moves);
+
+    const size = spreadSize(pages, columns, pageWidth, pageHeight);
+    surface.style.width = `${size.width}px`;
+    surface.style.height = `${size.height}px`;
+    this.paper.classList.add('paged');
+    this.paper.style.width = `${size.width}px`;
+    this.paper.style.height = `${size.height}px`;
+    const label = `font-size:${Math.max(9, Math.round(11 * z))}px;bottom:${Math.round(PAGE_MARGIN * z * 0.4)}px`;
+    let html = '';
+    for (let p = 0; p < pages; p++) {
+      const o = pageOrigin(p, columns, pageWidth, pageHeight);
+      html += `<div class="sheet" style="left:${o.x}px;top:${o.y}px;width:${pageWidth}px;height:${pageHeight}px">`;
+      if (pages > 1) html += `<span class="page-no" style="${label}">${p + 1} / ${pages}</span>`;
+      html += '</div>';
+    }
+    this.sheets.innerHTML = html;
+    this.pageCount = pages;
+    this.columns = columns;
+  }
+
+  /** Moves each system's bounds with the block it was drawn in (only by what is still missing). */
+  private moveBounds(moves: Move[]) {
+    const lookup = this.api.boundsLookup;
+    if (!lookup) return;
+    for (const sys of lookup.staffSystems) {
+      const done = this.moved.get(sys) ?? { dx: 0, dy: 0 };
+      const mid = sys.realBounds.y - done.dy + sys.realBounds.h / 2;
+      const m = moves.find((mv) => mid >= mv.y && mid < mv.y + mv.h);
+      if (!m) continue;
+      moveSystem(sys, m.dx - done.dx, m.dy - done.dy);
+      this.moved.set(sys, { dx: m.dx, dy: m.dy });
+    }
+  }
+
+  /** Back to one long strip of paper (horizontal layout, printing). */
+  private clearPages() {
+    this.sheets.innerHTML = '';
+    this.paper.classList.remove('paged');
+    this.paper.style.width = '';
+    this.paper.style.height = '';
+    this.pageCount = 0;
+    this.columns = 0;
   }
 
   /** Schedules a render of the song (at most one per animation frame). */
@@ -172,8 +358,17 @@ export class ScoreView {
     // (alphaTab can show it there for single notes only).
     const tabOnly = tracks.every((t) => song.tracks[t]?.view === 'tab');
     const optionsKey = `${view.layout}|${view.zoom}|${tracks.join(',')}|${tabOnly}`;
+    // The page layout is always as wide as an A4 sheet, whatever the window's width: the lines
+    // break where they would on paper, and opening or closing a panel needs no new render.
+    this.paged = view.layout === 'page';
+    this.pages = view.pages;
+    this.zoom = view.zoom;
+    this.host.style.width = this.paged ? `${Math.round(A4.width * view.zoom)}px` : '';
+    if (!this.paged) this.clearPages();
+    this.blocks.clear();
     if (optionsKey !== this.lastOptionsKey) {
       settings.display.layoutMode = view.layout === 'horizontal' ? alphaTab.LayoutMode.Horizontal : alphaTab.LayoutMode.Page;
+      settings.display.padding = this.paged ? PAGE_PADDING : STRIP_PADDING;
       settings.display.scale = view.zoom;
       settings.notation.fingeringMode = tabOnly ? alphaTab.FingeringMode.SingleNoteEffectBand : alphaTab.FingeringMode.ScoreDefault;
       this.api.updateSettings();
@@ -192,6 +387,7 @@ export class ScoreView {
 
   private afterRender() {
     this.lastRenderMs = performance.now() - this.renderStart;
+    if (this.paged && !this.printing) this.layoutPages();
     this.buildIndex();
     if (this.printResolve) {
       const r = this.printResolve;
@@ -213,10 +409,14 @@ export class ScoreView {
     const s = this.api.settings;
     s.core.enableLazyLoading = false;
     s.display.layoutMode = alphaTab.LayoutMode.Page;
+    s.display.padding = STRIP_PADDING;
     s.display.scale = 0.9;
     s.player.enableCursor = false;
     this.lastOptionsKey = 'print';
     this.overlay.innerHTML = '';
+    // The printer makes the pages: the blocks flow from one to the next (see styles.css).
+    this.printing = true;
+    this.clearPages();
     this.host.style.width = `${widthPx}px`;
     this.api.updateSettings();
     return new Promise((resolve) => {
@@ -231,6 +431,7 @@ export class ScoreView {
     const s = this.api.settings;
     s.core.enableLazyLoading = true;
     s.player.enableCursor = true;
+    this.printing = false;
     this.host.style.width = '';
     this.lastOptionsKey = '';
   }

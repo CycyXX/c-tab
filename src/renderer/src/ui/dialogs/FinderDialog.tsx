@@ -51,7 +51,7 @@ export function FinderDialog({ tab: initialTab }: { tab: Tab }) {
   const matches = useMemo(() => (pitches.length ? findScales(pitches, pitches[pitches.length - 1]) : []), [pitches]);
   const used = useMemo(() => [...new Set(pitches.map((p) => p % 12))].sort((a, b) => a - b), [pitches]);
 
-  const showScale = (c: ScaleChoice | null) => setState((s) => ({ view: { ...s.view, scale: c, fretboard: c ? true : s.view.fretboard } }));
+  const showScale = (c: ScaleChoice | null) => setState((s) => ({ view: { ...s.view, scale: c, panels: c ? { ...s.view.panels, fretboard: true } : s.view.panels } }));
 
   const tabs = (
     <div className="lyrics-tabs">

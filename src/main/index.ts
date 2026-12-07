@@ -84,7 +84,8 @@ function recentFiles(): string[] {
 }
 
 function refreshMenu() {
-  if (win) Menu.setApplicationMenu(buildMenu(win, recentFiles(), (readSettings().app as { keymap?: unknown } | undefined)?.keymap));
+  const prefs = readSettings().app as { keymap?: unknown; view?: unknown } | undefined;
+  if (win) Menu.setApplicationMenu(buildMenu(win, recentFiles(), prefs?.keymap, prefs?.view));
 }
 
 async function readOpened(path: string): Promise<OpenedFile> {

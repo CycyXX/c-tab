@@ -29,6 +29,11 @@ const VARIANTS: Record<string, { arg: unknown; name: string }[]> = {
     { arg: 'page', name: 'page' },
     { arg: 'horizontal', name: 'horizontal' },
   ],
+  'view.pages': [
+    { arg: 'one', name: 'one page' },
+    { arg: 'two', name: 'two pages' },
+    { arg: 'fit', name: 'as many as fit' },
+  ],
 };
 
 export function paletteEntries(): PaletteEntry[] {

@@ -1,6 +1,8 @@
 import { runCommand } from '../app/registry';
 import { moveTrack, selectTrack, setCursor, updateTrack } from '../editor/commands';
-import { setState, useEditor } from '../editor/store';
+import { getState, setState, useEditor } from '../editor/store';
+import { SIDEBAR_WIDTH } from '../../../shared/view';
+import { PanelClose } from './PanelClose';
 import { pitchName } from '../model/pitch';
 import type { Track } from '../model/types';
 
@@ -76,7 +78,39 @@ function TrackRow({ track, index, current }: { track: Track; index: number; curr
   );
 }
 
+/** The side bar's right edge: drag to change its width, double-click for the default width. */
+function Sash() {
+  const onMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = getState().view.sidebarWidth;
+    document.body.classList.add('resizing');
+    const onMove = (ev: MouseEvent) => {
+      const w = Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, startW + ev.clientX - startX)));
+      if (w !== getState().view.sidebarWidth) setState({ view: { ...getState().view, sidebarWidth: w } });
+    };
+    const onUp = () => {
+      document.body.classList.remove('resizing');
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+  return (
+    <div
+      className="sash"
+      title="Drag to resize, double-click for the default width"
+      onMouseDown={onMouseDown}
+      onDoubleClick={() => setState({ view: { ...getState().view, sidebarWidth: SIDEBAR_WIDTH.default } })}
+    />
+  );
+}
+
 export function Sidebar() {
+  const panels = useEditor((s) => s.view.panels);
+  const width = useEditor((s) => s.view.sidebarWidth);
   const tracks = useEditor((s) => s.song.tracks);
   const current = useEditor((s) => s.cursor.track);
   const masterBars = useEditor((s) => s.song.masterBars);
@@ -84,7 +118,9 @@ export function Sidebar() {
   const sections = masterBars.map((mb, i) => ({ name: mb.section, bar: i })).filter((x) => x.name);
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" style={{ width }}>
+      {panels.tracks && (
+      <>
       <div className="panel-title">
         Tracks
         <span className="panel-btns">
@@ -94,18 +130,26 @@ export function Sidebar() {
           <button className="small" onClick={() => runCommand('track.add')} title="Add track (Ctrl+Shift+Insert)">
             + Add
           </button>
+          <PanelClose command="view.tracks" name="the tracks list" />
         </span>
       </div>
-      <div className="track-list">
+      <div className={`track-list ${panels.sections ? '' : 'alone'}`}>
         {tracks.map((t, i) => (
           <TrackRow key={t.id} track={t} index={i} current={i === current} />
         ))}
       </div>
+      </>
+      )}
+      {panels.sections && (
+      <>
       <div className="panel-title">
         Sections
-        <button className="small" onClick={() => runCommand('bar.section')} title="Add a section marker at the cursor (Shift+M)">
-          + Mark
-        </button>
+        <span className="panel-btns">
+          <button className="small" onClick={() => runCommand('bar.section')} title="Add a section marker at the cursor (Shift+M)">
+            + Mark
+          </button>
+          <PanelClose command="view.sections" name="the sections list" />
+        </span>
       </div>
       <div className="section-list">
         {sections.length === 0 && <div className="hint">Mark parts of the song (Intro, Verse, Chorus…) with Shift+M.</div>}
@@ -124,6 +168,9 @@ export function Sidebar() {
           );
         })}
       </div>
+      </>
+      )}
+      <Sash />
     </aside>
   );
 }

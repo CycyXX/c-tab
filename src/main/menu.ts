@@ -1,12 +1,13 @@
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
 import { toAccelerator } from './accelerator';
+import { PANELS, readSavedView, sidebarShown } from '../shared/view';
 
 /**
  * The native menu. Shortcuts are shown as labels only (registerAccelerator: false):
  * the renderer's keymap handles keys itself, so typing in a dialog's text field never
  * triggers a song command.
  */
-export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown = {}): Menu {
+export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown = {}, savedView?: unknown): Menu {
   const send = (cmd: string, arg?: unknown) => () => win.webContents.send('menu', cmd, arg);
   // Shortcuts the user changed (Help > Keyboard Shortcuts) replace the default labels.
   const changed = keymap && typeof keymap === 'object' ? (keymap as Record<string, unknown>) : {};
@@ -23,6 +24,19 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
     click: send(cmd, arg),
   });
   const sep: MenuItemConstructorOptions = { type: 'separator' };
+  // Checkmarks show the layout last saved by the window (it saves every change to the settings).
+  const view = readSavedView(savedView);
+  const check = (label: string, cmd: string, checked: boolean, accelerator?: string, arg?: unknown): MenuItemConstructorOptions => ({
+    ...item(label, cmd, accelerator, arg),
+    type: 'checkbox',
+    checked,
+  });
+  const radio = (label: string, cmd: string, checked: boolean, accelerator?: string, arg?: unknown): MenuItemConstructorOptions => ({
+    ...item(label, cmd, accelerator, arg),
+    type: 'radio',
+    checked,
+  });
+  const p = view.panels;
 
   const template: MenuItemConstructorOptions[] = [
     {
@@ -166,15 +180,37 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         item('Tab Only', 'view.staff', 'Alt+2', 'tab'),
         item('Notation Only', 'view.staff', 'Alt+3', 'score'),
         sep,
-        item('Page Layout', 'view.layout', 'Alt+4', 'page'),
-        item('Horizontal Layout', 'view.layout', 'Alt+5', 'horizontal'),
+        radio('Page Layout (A4 Sheets)', 'view.layout', view.layout === 'page', 'Alt+4', 'page'),
+        radio('Horizontal Layout', 'view.layout', view.layout === 'horizontal', 'Alt+5', 'horizontal'),
+        {
+          label: 'Pages Side by Side',
+          submenu: [
+            radio('One Page', 'view.pages', view.pages === 'one', undefined, 'one'),
+            radio('Two Pages', 'view.pages', view.pages === 'two', undefined, 'two'),
+            radio('As Many as Fit the Window', 'view.pages', view.pages === 'fit', undefined, 'fit'),
+          ],
+        },
         sep,
         item('Show All Tracks', 'view.multiTrack', 'Alt+M'),
         item('Zoom In', 'view.zoomIn', 'Ctrl+='),
         item('Zoom Out', 'view.zoomOut', 'Ctrl+-'),
         item('Reset Zoom', 'view.zoomReset', 'Ctrl+0'),
-        item('Fretboard', 'view.fretboard', 'Alt+F'),
-        item('Mixer', 'view.mixer', 'Alt+X'),
+        sep,
+        {
+          label: 'Panels',
+          submenu: [
+            check('Toolbar', 'view.toolbar', p.toolbar),
+            check('Note Palette', 'view.palette', p.palette),
+            check('Side Bar', 'view.sidebar', sidebarShown(p), 'Ctrl+B'),
+            check('    Tracks', 'view.tracks', p.sidebar && p.tracks),
+            check('    Sections', 'view.sections', p.sidebar && p.sections),
+            check('Fretboard', 'view.fretboard', p.fretboard, 'Alt+F'),
+            check('Mixer', 'view.mixer', p.mixer, 'Alt+X'),
+            check('Status Bar', 'view.statusBar', p.statusBar),
+            sep,
+            item(PANELS.some((id) => p[id]) ? 'Hide All Panels' : 'Show Panels Again', 'view.hidePanels', 'Alt+Z'),
+          ],
+        },
         // Development only: Reload (Ctrl+R) would drop unsaved changes without asking.
         ...(app.isPackaged
           ? []

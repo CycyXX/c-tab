@@ -146,6 +146,8 @@ export const DEFAULT_BINDINGS: Binding[] = [
   { keys: 'Alt+M', command: 'view.multiTrack' },
   { keys: 'Alt+F', command: 'view.fretboard' },
   { keys: 'Alt+X', command: 'view.mixer' },
+  { keys: 'Ctrl+B', command: 'view.sidebar' },
+  { keys: 'Alt+Z', command: 'view.hidePanels' },
   { keys: 'Ctrl+Shift+T', command: 'tools.tuner' },
   { keys: 'Ctrl+=', command: 'view.zoomIn' },
   { keys: 'Ctrl++', command: 'view.zoomIn' },
