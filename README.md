@@ -40,7 +40,9 @@ Every command is also in the menus, the effect palette (its buttons light up for
 ### Layout
 - **Panels** can be shown and hidden like in VS Code: the toolbar, the note palette, the side bar (with its Tracks and Sections lists), the fretboard, the mixer and the status bar. Use **View > Panels**, the layout buttons at the right of the toolbar (side bar, fretboard, mixer, and ⋯ for all panels), or the × in a panel's corner. **Ctrl+B** shows or hides the side bar. **Alt+Z** hides every panel to leave the score alone in the window, and brings them back. Drag the side bar's right edge to make it wider or narrower (double-click it for the default width).
 - The **page layout** shows the score on A4 sheets, always as wide as a sheet of paper whatever the size of the window, so the lines break as they would when printed. A line of music never runs over two sheets. Show **one page**, **two pages side by side**, or **as many pages as fit** the window (toolbar, or View > Pages Side by Side). The horizontal layout puts the whole song on one long line.
-- The panels, the layout, the pages option and the zoom are kept for the next time you open C-Tab.
+- **Notation size** sets how large the notes are on the sheet (50–150 %, 75 % to start with): smaller notes fit more bars on a line and more lines on a page. Use the "Notes" box in the toolbar, View > Notation Size on the Page, or **Alt+−** / **Alt+=**. The zoom enlarges the sheet and the notes together. A printed page or PDF uses the same size.
+- With **tab only**, the rhythm is shown under the tab (stems, beams and flags), so the length of each beat can be read.
+- The panels, the layout, the pages option, the notation size and the zoom are kept for the next time you open C-Tab.
 
 ### Copy and paste
 Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several tracks, whole bars are selected.
@@ -123,6 +125,7 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Page / horizontal layout, all tracks | Alt+4 / 5, Alt+M |
 | Side bar, fretboard, mixer, all panels | Ctrl+B, Alt+F, Alt+X, Alt+Z |
 | Zoom | Ctrl+= / Ctrl+− / Ctrl+0 |
+| Notation size on the page (smaller / larger) | Alt+− / Alt+= |
 
 ## Limitations
 - Staves without tablature (MusicXML, piano, vocals) are imported onto a standard guitar or bass tuning; notes that don't fit are left out.

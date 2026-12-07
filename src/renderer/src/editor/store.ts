@@ -27,6 +27,8 @@ export interface ViewState {
   /** A4 sheets shown side by side in the page layout. */
   pages: PageMode;
   zoom: number;
+  /** Notation size on the A4 sheets (the page layout only). */
+  notation: number;
   multiTrack: boolean;
   /** Panels on screen (View > Panels). */
   panels: Panels;

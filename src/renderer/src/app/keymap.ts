@@ -153,6 +153,9 @@ export const DEFAULT_BINDINGS: Binding[] = [
   { keys: 'Ctrl++', command: 'view.zoomIn' },
   { keys: 'Ctrl+-', command: 'view.zoomOut' },
   { keys: 'Ctrl+0', command: 'view.zoomReset' },
+  { keys: 'Alt+-', command: 'view.notationSmaller' },
+  { keys: 'Alt+=', command: 'view.notationLarger' },
+  { keys: 'Alt++', command: 'view.notationLarger' },
 ];
 
 /** Identifies a binding's action: a command and its argument. */
@@ -263,7 +266,7 @@ export function findBinding(keys: string): Binding | undefined {
 }
 
 /** Commands that may repeat while the key is held down (moving, transposing, zooming). */
-const REPEATABLE = /^(nav\.|edit\.(undo|redo|transpose|octave|delete|deleteBeat|insertBeat)|note\.(longer|shorter|stringUp|stringDown)|view\.zoom|play\.(slower|faster))/;
+const REPEATABLE = /^(nav\.|edit\.(undo|redo|transpose|octave|delete|deleteBeat|insertBeat)|note\.(longer|shorter|stringUp|stringDown)|view\.(zoom|notation)|play\.(slower|faster))/;
 
 export function handleKeyDown(e: KeyboardEvent) {
   if (getState().dialog) return;

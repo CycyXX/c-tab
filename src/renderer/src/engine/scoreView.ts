@@ -34,8 +34,11 @@ interface Move {
   dy: number;
 }
 
-/** Score padding: the page layout keeps the sheet's side margins, the horizontal layout a small border. */
-const PAGE_PADDING = [PAGE_MARGIN, PAGE_MARGIN / 2, PAGE_MARGIN, PAGE_MARGIN / 2];
+/**
+ * Score padding in screen pixels (alphaTab does not scale it): the page layout keeps the
+ * sheet's side margins at any zoom, the horizontal layout a small border.
+ */
+const pagePadding = (zoom: number) => [PAGE_MARGIN, PAGE_MARGIN / 2, PAGE_MARGIN, PAGE_MARGIN / 2].map((p) => Math.round(p * zoom));
 const STRIP_PADDING = [24, 24, 24, 24];
 
 function moveRect(b: { x: number; y: number } | undefined, dx: number, dy: number) {
@@ -162,7 +165,8 @@ export class ScoreView {
         padding: [24, 24, 24, 24],
       },
       notation: {
-        rhythmMode: alphaTab.TabRhythmMode.Hidden,
+        // Stems and beams under the tab when standard notation is hidden, so the rhythm shows.
+        rhythmMode: alphaTab.TabRhythmMode.Automatic,
       },
       player: {
         enablePlayer: true,
@@ -357,7 +361,9 @@ export class ScoreView {
     // Fingering shows next to the notes in standard notation; with tab only, above the staff
     // (alphaTab can show it there for single notes only).
     const tabOnly = tracks.every((t) => song.tracks[t]?.view === 'tab');
-    const optionsKey = `${view.layout}|${view.zoom}|${tracks.join(',')}|${tabOnly}`;
+    // On the sheets the notation has its own size: the zoom enlarges sheet and notes alike.
+    const scale = view.layout === 'page' ? view.zoom * view.notation : view.zoom;
+    const optionsKey = `${view.layout}|${view.zoom}|${scale}|${tracks.join(',')}|${tabOnly}`;
     // The page layout is always as wide as an A4 sheet, whatever the window's width: the lines
     // break where they would on paper, and opening or closing a panel needs no new render.
     this.paged = view.layout === 'page';
@@ -368,8 +374,8 @@ export class ScoreView {
     this.blocks.clear();
     if (optionsKey !== this.lastOptionsKey) {
       settings.display.layoutMode = view.layout === 'horizontal' ? alphaTab.LayoutMode.Horizontal : alphaTab.LayoutMode.Page;
-      settings.display.padding = this.paged ? PAGE_PADDING : STRIP_PADDING;
-      settings.display.scale = view.zoom;
+      settings.display.padding = this.paged ? pagePadding(view.zoom) : STRIP_PADDING;
+      settings.display.scale = scale;
       settings.notation.fingeringMode = tabOnly ? alphaTab.FingeringMode.SingleNoteEffectBand : alphaTab.FingeringMode.ScoreDefault;
       this.api.updateSettings();
     }
@@ -402,7 +408,7 @@ export class ScoreView {
   private printResolve: (() => void) | null = null;
 
   /** Renders every page at print size, without lazy loading. Resolves when painted. */
-  renderForPrint(song: Song, tracks: number[], widthPx: number): Promise<void> {
+  renderForPrint(song: Song, tracks: number[], widthPx: number, scale: number): Promise<void> {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.pending = null;
@@ -410,7 +416,7 @@ export class ScoreView {
     s.core.enableLazyLoading = false;
     s.display.layoutMode = alphaTab.LayoutMode.Page;
     s.display.padding = STRIP_PADDING;
-    s.display.scale = 0.9;
+    s.display.scale = scale;
     s.player.enableCursor = false;
     this.lastOptionsKey = 'print';
     this.overlay.innerHTML = '';

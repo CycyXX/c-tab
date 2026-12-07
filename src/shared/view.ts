@@ -37,6 +37,19 @@ export type LayoutMode = 'page' | 'horizontal';
 export const SIDEBAR_WIDTH = { min: 180, max: 520, default: 260 };
 export const ZOOM = { min: 0.5, max: 2.5 };
 
+/**
+ * Size of the notation on an A4 sheet (1 = alphaTab's normal size). Smaller notes fit more
+ * bars on a line and more lines on a sheet; the zoom still enlarges sheet and notes together.
+ */
+export const NOTATION = { min: 0.5, max: 1.5, default: 0.75 };
+export const NOTATION_STEPS = [0.5, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 1, 1.1, 1.25, 1.5];
+
+/** The next notation size up (1) or down (-1) from `size`, staying within the steps. */
+export function stepNotation(size: number, dir: 1 | -1): number {
+  if (dir > 0) return NOTATION_STEPS.find((s) => s > size + 1e-6) ?? NOTATION_STEPS[NOTATION_STEPS.length - 1];
+  return [...NOTATION_STEPS].reverse().find((s) => s < size - 1e-6) ?? NOTATION_STEPS[0];
+}
+
 /** What is kept in the settings (key "view"). */
 export interface SavedView {
   panels: Panels;
@@ -44,9 +57,11 @@ export interface SavedView {
   pages: PageMode;
   layout: LayoutMode;
   zoom: number;
+  /** Notation size on the A4 sheets. */
+  notation: number;
 }
 
-export const DEFAULT_VIEW: SavedView = { panels: DEFAULT_PANELS, sidebarWidth: SIDEBAR_WIDTH.default, pages: 'one', layout: 'page', zoom: 1 };
+export const DEFAULT_VIEW: SavedView = { panels: DEFAULT_PANELS, sidebarWidth: SIDEBAR_WIDTH.default, pages: 'one', layout: 'page', zoom: 1, notation: NOTATION.default };
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
@@ -63,6 +78,7 @@ export function readSavedView(raw: unknown): SavedView {
     pages: r.pages === 'two' || r.pages === 'fit' ? r.pages : 'one',
     layout: r.layout === 'horizontal' ? 'horizontal' : 'page',
     zoom: Math.round(num(r.zoom, 1, ZOOM.min, ZOOM.max) * 100) / 100,
+    notation: Math.round(num(r.notation, NOTATION.default, NOTATION.min, NOTATION.max) * 100) / 100,
   };
 }
 

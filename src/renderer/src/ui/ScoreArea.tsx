@@ -22,7 +22,7 @@ function visibleTracks(s: EditorState): number[] {
 
 /** The view settings the score is rendered with (panels, page count and the like are not). */
 function renderKey(v: ViewState): string {
-  return `${v.layout}|${v.zoom}`;
+  return `${v.layout}|${v.zoom}|${v.layout === 'page' ? v.notation : ''}`;
 }
 
 /** True when only mixer settings (volume, pan, mute, solo) changed: no re-render needed. */

@@ -45,7 +45,7 @@ import type { ViewState } from '../editor/store';
 
 /** The part of the view kept between sessions. */
 function savedView(v: ViewState): SavedView {
-  return { panels: v.panels, sidebarWidth: v.sidebarWidth, pages: v.pages, layout: v.layout, zoom: v.zoom };
+  return { panels: v.panels, sidebarWidth: v.sidebarWidth, pages: v.pages, layout: v.layout, zoom: v.zoom, notation: v.notation };
 }
 
 /** Menu commands that still run while a dialog is open (the dialog's values could go stale otherwise). */

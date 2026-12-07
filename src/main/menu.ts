@@ -1,6 +1,6 @@
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
 import { toAccelerator } from './accelerator';
-import { PANELS, readSavedView, sidebarShown } from '../shared/view';
+import { NOTATION_STEPS, PANELS, readSavedView, sidebarShown } from '../shared/view';
 
 /**
  * The native menu. Shortcuts are shown as labels only (registerAccelerator: false):
@@ -188,6 +188,15 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
             radio('One Page', 'view.pages', view.pages === 'one', undefined, 'one'),
             radio('Two Pages', 'view.pages', view.pages === 'two', undefined, 'two'),
             radio('As Many as Fit the Window', 'view.pages', view.pages === 'fit', undefined, 'fit'),
+          ],
+        },
+        {
+          label: 'Notation Size on the Page',
+          submenu: [
+            item('Smaller (More on a Page)', 'view.notationSmaller', 'Alt+-'),
+            item('Larger', 'view.notationLarger', 'Alt+='),
+            sep,
+            ...NOTATION_STEPS.map((s) => radio(`${Math.round(s * 100)} %`, 'view.notation', Math.abs(view.notation - s) < 1e-6, undefined, s)),
           ],
         },
         sep,

@@ -2,7 +2,7 @@ import * as cmd from '../editor/commands';
 import * as clip from '../editor/clipboard';
 import { getState, redo, setState, undo, type DialogState, type ViewState } from '../editor/store';
 import type { DurationValue, StaffView } from '../model/types';
-import { toggleAllPanels, togglePanel, ZOOM, type PageMode, type PanelId, type Panels } from '../../../shared/view';
+import { NOTATION, stepNotation, toggleAllPanels, togglePanel, ZOOM, type PageMode, type PanelId, type Panels } from '../../../shared/view';
 import * as files from './files';
 import { runtime } from './runtime';
 
@@ -250,6 +250,13 @@ export const COMMANDS: Record<string, CommandDef> = {
     // Choosing how pages are shown also switches to the page layout.
     run: (v) => setView({ layout: 'page', pages: v === 'two' || v === 'fit' ? (v as PageMode) : 'one' }),
   },
+  'view.notation': {
+    label: 'Notation size on the page',
+    group: 'View',
+    run: (v) => setNotation(typeof v === 'number' ? v : NOTATION.default),
+  },
+  'view.notationSmaller': { label: 'Smaller notation (more on a page)', group: 'View', run: () => setNotation(stepNotation(getState().view.notation, -1)) },
+  'view.notationLarger': { label: 'Larger notation', group: 'View', run: () => setNotation(stepNotation(getState().view.notation, 1)) },
   'view.multiTrack': { label: 'Show all tracks', group: 'View', run: () => setView({ multiTrack: !getState().view.multiTrack }) },
   'view.zoomIn': { label: 'Zoom in', group: 'View', run: () => setView({ zoom: Math.min(ZOOM.max, round(getState().view.zoom + 0.1)) }) },
   'view.zoomOut': { label: 'Zoom out', group: 'View', run: () => setView({ zoom: Math.max(ZOOM.min, round(getState().view.zoom - 0.1)) }) },
@@ -272,6 +279,14 @@ export const COMMANDS: Record<string, CommandDef> = {
 };
 
 const round = (n: number) => Math.round(n * 100) / 100;
+
+/** Sets the size of the notes on the A4 sheets (the horizontal layout keeps its own size). */
+function setNotation(size: number) {
+  const notation = round(Math.min(NOTATION.max, Math.max(NOTATION.min, size)));
+  setView({ notation });
+  const page = getState().view.layout === 'page';
+  setState({ status: `Notation size ${Math.round(notation * 100)} %${page ? '' : ' (used in the page layout)'}` });
+}
 
 function extendTrack(dir: 1 | -1) {
   const st = getState();

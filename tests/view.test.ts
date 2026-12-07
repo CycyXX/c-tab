@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { A4, PAGE_GAP, pageColumns, pageOrigin, paginate, spreadSize } from '../src/renderer/src/engine/pages';
-import { DEFAULT_PANELS, readSavedView, sidebarShown, toggleAllPanels, togglePanel } from '../src/shared/view';
+import { DEFAULT_PANELS, NOTATION, readSavedView, sidebarShown, stepNotation, toggleAllPanels, togglePanel } from '../src/shared/view';
 
 describe('A4 page layout', () => {
   const H = 1000;
@@ -111,12 +111,23 @@ describe('panels', () => {
   });
 
   it('reads saved settings, ignoring invalid values', () => {
-    expect(readSavedView(undefined)).toEqual({ panels: DEFAULT_PANELS, sidebarWidth: 260, pages: 'one', layout: 'page', zoom: 1 });
-    const v = readSavedView({ panels: { mixer: true, toolbar: 'no', bogus: true }, sidebarWidth: 9999, pages: 'fit', layout: 'x', zoom: 1.234 });
+    expect(readSavedView(undefined)).toEqual({ panels: DEFAULT_PANELS, sidebarWidth: 260, pages: 'one', layout: 'page', zoom: 1, notation: NOTATION.default });
+    const v = readSavedView({ panels: { mixer: true, toolbar: 'no', bogus: true }, sidebarWidth: 9999, pages: 'fit', layout: 'x', zoom: 1.234, notation: 0.1 });
     expect(v.panels).toEqual({ ...DEFAULT_PANELS, mixer: true });
     expect(v.sidebarWidth).toBe(520);
     expect(v.pages).toBe('fit');
     expect(v.layout).toBe('page');
     expect(v.zoom).toBe(1.23);
+    expect(v.notation).toBe(NOTATION.min);
+  });
+
+  it('steps the notation size up and down, stopping at the ends', () => {
+    expect(stepNotation(0.75, -1)).toBe(0.7);
+    expect(stepNotation(0.75, 1)).toBe(0.8);
+    // A size between two steps goes to the nearest step in that direction.
+    expect(stepNotation(0.77, -1)).toBe(0.75);
+    expect(stepNotation(0.77, 1)).toBe(0.8);
+    expect(stepNotation(0.5, -1)).toBe(0.5);
+    expect(stepNotation(1.5, 1)).toBe(1.5);
   });
 });

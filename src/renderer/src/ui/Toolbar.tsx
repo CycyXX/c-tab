@@ -3,6 +3,7 @@ import { shortcutFor } from '../app/keymap';
 import { useEditor } from '../editor/store';
 import type { Beat, DurationValue, Note } from '../model/types';
 import { LayoutControls } from './LayoutControls';
+import { NOTATION_STEPS } from '../../../shared/view';
 
 function tip(label: string, command: string, arg?: unknown) {
   const k = shortcutFor(command, arg);
@@ -140,6 +141,20 @@ export function Toolbar() {
             <option value="one">1 page</option>
             <option value="two">2 pages</option>
             <option value="fit">Fit pages</option>
+          </select>
+        )}
+        {view.layout === 'page' && (
+          <select
+            value={NOTATION_STEPS.includes(view.notation) ? view.notation : ''}
+            title="Notation size on the page: smaller notes fit more on a page (Alt+− / Alt+=)"
+            onChange={(e) => runCommand('view.notation', Number(e.target.value))}
+          >
+            {!NOTATION_STEPS.includes(view.notation) && <option value="">Notes {Math.round(view.notation * 100)}%</option>}
+            {NOTATION_STEPS.map((s) => (
+              <option key={s} value={s}>
+                Notes {Math.round(s * 100)}%
+              </option>
+            ))}
           </select>
         )}
         <Btn label="All tracks" title="Show all tracks" command="view.multiTrack" active={view.multiTrack} className="text" />

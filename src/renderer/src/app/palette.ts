@@ -1,3 +1,4 @@
+import { NOTATION_STEPS } from '../../../shared/view';
 import { DURATION_NAMES } from '../model/durations';
 import type { DurationValue } from '../model/types';
 import { bindingsFor } from './keymap';
@@ -34,6 +35,7 @@ const VARIANTS: Record<string, { arg: unknown; name: string }[]> = {
     { arg: 'two', name: 'two pages' },
     { arg: 'fit', name: 'as many as fit' },
   ],
+  'view.notation': NOTATION_STEPS.map((s) => ({ arg: s, name: `${Math.round(s * 100)} %` })),
 };
 
 export function paletteEntries(): PaletteEntry[] {
