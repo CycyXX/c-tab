@@ -1,10 +1,26 @@
 /**
- * Renders build/icon.svg to build/icon.ico (16–256 px, PNG entries) with Electron itself,
- * so no image tools are needed. Run: npx electron scripts/make-icon.cjs
+ * Renders build/icon.svg to build/icon.ico (16–256 px) with Electron itself, so no image tools
+ * are needed. Run: npm run icon. The 256 px image is stored as PNG, the smaller ones as 32-bit
+ * bitmaps (some Windows code reads only bitmaps at those sizes).
  */
 const { app, BrowserWindow } = require('electron');
 const { readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
+
+/** A 32-bit icon bitmap: header, BGRA rows bottom-up, then an empty AND mask (alpha is used). */
+function dib(bgra, size) {
+  const header = Buffer.alloc(40);
+  header.writeUInt32LE(40, 0);
+  header.writeInt32LE(size, 4);
+  header.writeInt32LE(size * 2, 8);
+  header.writeUInt16LE(1, 12);
+  header.writeUInt16LE(32, 14);
+  header.writeUInt32LE(size * size * 4, 20);
+  const pixels = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) bgra.copy(pixels, (size - 1 - y) * size * 4, y * size * 4, (y + 1) * size * 4);
+  const mask = Buffer.alloc(Math.ceil(size / 32) * 4 * size);
+  return Buffer.concat([header, pixels, mask]);
+}
 
 const SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 const dir = join(__dirname, '..', 'build');
@@ -20,7 +36,7 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 150));
     let img = await win.webContents.capturePage({ x: 0, y: 0, width: size, height: size });
     if (img.getSize().width !== size) img = img.resize({ width: size, height: size, quality: 'best' });
-    pngs.push({ size, data: img.toPNG() });
+    pngs.push({ size, data: size >= 256 ? img.toPNG() : dib(img.toBitmap(), size) });
     if (size === 256) writeFileSync(join(dir, 'icon.png'), img.toPNG());
   }
   // ICO: header, one 16-byte entry per image, then the PNG data.
