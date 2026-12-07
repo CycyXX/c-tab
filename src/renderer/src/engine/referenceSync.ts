@@ -22,13 +22,27 @@ export interface SyncAnchor {
 const MIN_SLOPE = 0.5;
 const MAX_SLOPE = 2;
 
-/** The play order of bars from alphaTab's tick lookup (start/end in ticks, tempo in BPM). */
-export function barTimeline(lookups: { bar: number; startTick: number; endTick: number; tempo: number }[]): TimelineBar[] {
+/**
+ * The play order of bars from alphaTab's tick lookup (start/end in ticks, tempo in BPM). Tempo
+ * changes inside a bar (tempo ramps: absolute ticks) are followed when given.
+ */
+export function barTimeline(
+  lookups: { bar: number; startTick: number; endTick: number; tempo: number; tempoChanges?: { tick: number; tempo: number }[] }[],
+): TimelineBar[] {
   const out: TimelineBar[] = [];
+  const secs = (ticks: number, bpm: number) => (ticks / 960) * (60 / (bpm > 0 ? bpm : 120));
   let t = 0;
   for (const m of lookups) {
     out.push({ bar: m.bar, start: t });
-    t += ((m.endTick - m.startTick) / 960) * (60 / (m.tempo > 0 ? m.tempo : 120));
+    const changes = (m.tempoChanges ?? []).filter((c) => c.tick > m.startTick && c.tick < m.endTick);
+    let tick = m.startTick;
+    let bpm = m.tempoChanges?.find((c) => c.tick <= m.startTick)?.tempo ?? m.tempo;
+    for (const c of changes) {
+      t += secs(c.tick - tick, bpm);
+      tick = c.tick;
+      bpm = c.tempo;
+    }
+    t += secs(m.endTick - tick, bpm);
   }
   return out;
 }

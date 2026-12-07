@@ -1,6 +1,7 @@
 import { model, type Settings } from '@coderline/alphatab';
-import type { Beat, Direction, Dynamic, Note, Song, Track } from '../model/types';
+import type { Beat, Direction, Dynamic, Note, Rasgueado, RightFinger, Song, Track } from '../model/types';
 import { lyricsByBeat } from '../model/lyrics';
+import { hairpinLevels, tempoRamps } from '../model/expression';
 
 /** Identifies a beat in our model. beat === -1 marks the placeholder of an empty voice. */
 export interface BeatRef {
@@ -101,7 +102,22 @@ export const DIRECTION_TO_AT: Record<Direction, model.Direction> = {
 export interface ConvertOptions {
   /** Converting for a Standard MIDI File (16 channels). */
   midiFile?: boolean;
+  /**
+   * Converting for a Guitar Pro file: tempo ramps are written as Guitar Pro's gradual tempo
+   * change only, without the in-between tempos that make them audible here.
+   */
+  guitarPro?: boolean;
 }
+
+/** C-Tab's rasgueado ids as alphaTab's (same names, capitalized). */
+const rasgueadoToAt = (r: Rasgueado) => model.Rasgueado[(r[0].toUpperCase() + r.slice(1)) as keyof typeof model.Rasgueado];
+const RIGHT_TO_AT: Record<RightFinger, model.Fingers> = {
+  p: model.Fingers.Thumb,
+  i: model.Fingers.IndexFinger,
+  m: model.Fingers.MiddleFinger,
+  a: model.Fingers.AnnularFinger,
+  c: model.Fingers.LittleFinger,
+};
 
 export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions = {}): ConvertedScore {
   const score = new model.Score();
@@ -117,6 +133,7 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
 
   // Master bars. Time signature and repeats must be set before addMasterBar, which
   // computes bar start ticks and repeat groups.
+  const ramps = tempoRamps(song);
   song.masterBars.forEach((mb, i) => {
     const m = new model.MasterBar();
     m.timeSignatureNumerator = mb.num;
@@ -136,7 +153,15 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
       m.section = s;
     }
     const tempo = i === 0 ? (mb.tempo ?? song.tempo) : mb.tempo;
-    if (tempo) m.tempoAutomations.push(model.Automation.buildTempoAutomation(false, 0, tempo, 2));
+    if (tempo) {
+      const ramp = ramps.starts.get(i);
+      const a = model.Automation.buildTempoAutomation(!!ramp, 0, tempo, 2);
+      if (ramp) a.text = ramp === 'accel' ? 'accel.' : 'rit.';
+      m.tempoAutomations.push(a);
+    }
+    // alphaTab plays tempo changes as steps: hidden ones every eighth make a ramp gradual.
+    if (!opts.guitarPro)
+      for (const p of ramps.steps.get(i) ?? []) m.tempoAutomations.push(model.Automation.buildTempoAutomation(false, p.ratio, p.bpm, 2, false));
     score.addMasterBar(m);
   });
 
@@ -144,6 +169,7 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
   const beatsOf: model.Beat[][][][] = [];
   const barsOf: model.Bar[][] = [];
   const channels = trackChannels(song.tracks, opts.midiFile);
+  const loudness: [model.Beat, model.DynamicValue][] = [];
 
   const lineBreaks = new Set<number>();
   song.masterBars.forEach((mb, i) => {
@@ -190,6 +216,7 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
     const chordIds = new Map<string, string>();
     const lyrics = track.lyrics?.length ? lyricsByBeat(track) : null;
     let dynamic: model.DynamicValue = model.DynamicValue.F;
+    const levels = isDrums ? new Map<Beat, number>() : hairpinLevels(track);
 
     track.bars.forEach((bar, bi) => {
       const mb = song.masterBars[bi];
@@ -227,6 +254,8 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
             ab.dynamics = dynamic;
             // Only show dynamics where the user set them.
             ab.showDynamics = !!beat.dynamics;
+            const level = levels.get(beat);
+            if (level !== undefined) loudness.push([ab, level as model.DynamicValue]);
             voice.addBeat(ab);
             list.push(ab);
             refOf.set(ab, { track: ti, bar: bi, voice: vi, beat: i });
@@ -241,6 +270,8 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
   });
 
   score.finish(settings);
+  // Under hairpins: finish() gave each note its beat's marked dynamics; playback uses these.
+  for (const [ab, level] of loudness) for (const n of ab.notes) n.dynamics = level;
   setVibratoSpeed(settings, song.masterBars[0]?.tempo ?? song.tempo);
   return { score, refOf, beatsOf, barsOf };
 }
@@ -309,6 +340,11 @@ function convertBeat(
   else if (beat.technique === 'pop') ab.pop = true;
   if (beat.tremolo) ab.tremoloSpeed = beat.tremolo as unknown as model.Duration;
   if (beat.fadeIn) ab.fade = model.FadeType.FadeIn;
+  if (beat.hairpin) ab.crescendo = beat.hairpin === 'cresc' ? model.CrescendoType.Crescendo : model.CrescendoType.Decrescendo;
+  if (!isDrums) {
+    if (beat.whammy?.points.length) for (const p of beat.whammy.points) ab.addWhammyBarPoint(new model.BendPoint(p.offset, p.value));
+    if (beat.rasgueado) ab.rasgueado = rasgueadoToAt(beat.rasgueado);
+  }
 
   const n = track.tuning.length;
   for (const note of beat.notes) {
@@ -360,6 +396,8 @@ function applyNoteEffects(an: model.Note, note: Note, track: Track) {
   if (note.palmMute) an.isPalmMute = true;
   if (note.letRing) an.isLetRing = true;
   if (note.tap) an.isLeftHandTapped = true;
+  if (note.leftFinger !== undefined) an.leftHandFinger = note.leftFinger as number as model.Fingers;
+  if (note.rightFinger) an.rightHandFinger = RIGHT_TO_AT[note.rightFinger];
   if (note.trill !== undefined && track.kind !== 'drums') {
     // alphaTab's trill value is a pitch that includes the capo (trillFret = value - capo - tuning).
     an.trillValue = track.tuning[note.string] + track.capo + note.trill;

@@ -3,7 +3,8 @@ import { emptyMeta, newId } from '../model/factory';
 import { DRUM_LANES, TRACK_COLORS } from '../model/instruments';
 import { findPresetName } from '../model/tunings';
 import { MAX_FRET, placePitches } from '../model/pitch';
-import type { Bar, Beat, Bend, BendKind, Direction, Dynamic, DurationValue, LyricsVerse, MasterBar, Note, Song, Track, TrackKind } from '../model/types';
+import type { Bar, Beat, Bend, BendKind, Direction, Dynamic, DurationValue, LeftFinger, LyricsVerse, MasterBar, Note, Rasgueado, RightFinger, Song, Track, TrackKind } from '../model/types';
+import { RASGUEADO_IDS, WHAMMY_RANGE } from '../model/expression';
 import { DIRECTION_TO_AT } from './toAlphaTab';
 import { MAX_VERSES, chunksToText, takesSyllable } from '../model/lyrics';
 
@@ -84,6 +85,8 @@ export function fromAlphaTab(score: model.Score, warnings: string[] = []): Song 
       mb.tempo = Math.round(t);
       lastTempo = mb.tempo;
     }
+    // A gradual tempo change starts at a visible tempo marked linear.
+    if (m.tempoAutomations[0]?.isLinear && (i === 0 || mb.tempo)) mb.tempoRamp = true;
     if (m.isRepeatStart) mb.repeatStart = true;
     if (m.repeatCount > 1) mb.repeatEnd = m.repeatCount;
     if (m.alternateEndings) {
@@ -204,6 +207,14 @@ function readLyrics(beats: { bar: number; beat: Beat; source: model.Beat }[]): L
   return verses;
 }
 
+const RIGHT_FROM_AT: Record<number, RightFinger> = {
+  [model.Fingers.Thumb]: 'p',
+  [model.Fingers.IndexFinger]: 'i',
+  [model.Fingers.MiddleFinger]: 'm',
+  [model.Fingers.AnnularFinger]: 'a',
+  [model.Fingers.LittleFinger]: 'c',
+};
+
 function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean, notationOnly: boolean, losses: ImportLosses): Beat {
   const beat: Beat = { duration: DURATION_MAP[b.duration] ?? 4, notes: [] };
   if (b.dots) beat.dots = Math.min(2, b.dots) as 1 | 2;
@@ -229,6 +240,19 @@ function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean, not
   else if (b.slap) beat.technique = 'slap';
   else if (b.pop) beat.technique = 'pop';
   if (b.fade === model.FadeType.FadeIn || b.fade === model.FadeType.VolumeSwell) beat.fadeIn = true;
+  if (b.crescendo === model.CrescendoType.Crescendo) beat.hairpin = 'cresc';
+  else if (b.crescendo === model.CrescendoType.Decrescendo) beat.hairpin = 'dim';
+  if (!drums && b.hasWhammyBar && b.whammyBarPoints?.length) {
+    const [lo, hi] = WHAMMY_RANGE;
+    const points = b.whammyBarPoints.map((p) => ({ offset: Math.max(0, Math.min(60, p.offset)), value: Math.max(lo, Math.min(hi, p.value)) }));
+    // Guitar Pro files repeat the middle point of a dive; one is enough.
+    beat.whammy = { points: points.filter((p, i) => i === 0 || p.offset !== points[i - 1].offset || p.value !== points[i - 1].value) };
+  }
+  if (!drums && b.rasgueado !== model.Rasgueado.None) {
+    const name = model.Rasgueado[b.rasgueado];
+    const id = name ? ((name[0].toLowerCase() + name.slice(1)) as Rasgueado) : undefined;
+    if (id && RASGUEADO_IDS.includes(id)) beat.rasgueado = id;
+  }
   const trem = b.tremoloSpeed as number | null;
   if (trem === 8 || trem === 16 || trem === 32) beat.tremolo = trem;
 
@@ -302,6 +326,9 @@ function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean, not
     if (an.isLetRing || b.isLetRing) note.letRing = true;
     if (an.isLeftHandTapped) note.tap = true;
     if (an.isTrill && !drums && !placed) note.trill = an.trillFret;
+    if (!drums && an.leftHandFinger >= model.Fingers.Thumb && an.leftHandFinger <= model.Fingers.LittleFinger) note.leftFinger = an.leftHandFinger as number as LeftFinger;
+    const right = RIGHT_FROM_AT[an.rightHandFinger];
+    if (!drums && right) note.rightFinger = right;
     beat.notes.push(note);
   }
   beat.notes.sort((a, c) => a.string - c.string);

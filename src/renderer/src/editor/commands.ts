@@ -624,6 +624,12 @@ export const toggleBeatTechnique = (t: Beat['technique']) => setBeatProp('Techni
 export const toggleTremolo = (v: Beat['tremolo']) => setBeatProp('Tremolo picking', 'tremolo', v);
 export const toggleFadeIn = () => setBeatProp('Volume swell', 'fadeIn', true);
 export const toggleFermata = () => setBeatProp('Fermata', 'fermata', 'medium');
+export const setWhammy = (w: Beat['whammy']) => setBeatProp('Whammy bar', 'whammy', w, false);
+/** Crescendo / decrescendo over the selected beats (or the cursor beat); again to remove. */
+export const toggleHairpin = (h: NonNullable<Beat['hairpin']>) => setBeatProp(h === 'cresc' ? 'Crescendo' : 'Decrescendo', 'hairpin', h);
+export const setRasgueado = (r: Beat['rasgueado']) => setBeatProp('Rasgueado', 'rasgueado', r, false);
+export const setLeftFinger = (f: Note['leftFinger']) => setNoteProp('Fingering', 'leftFinger', f, false);
+export const setRightFinger = (f: Note['rightFinger']) => setNoteProp('Fingering', 'rightFinger', f, false);
 
 // ---------------------------------------------------------------------------------------
 // Pitch

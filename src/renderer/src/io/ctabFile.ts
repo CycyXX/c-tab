@@ -2,9 +2,10 @@ import { emptyBar, emptyMeta, newId, newMasterBar, newTrack } from '../model/fac
 import { DURATIONS } from '../model/durations';
 import { clampCapo, clampInt, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
 import { MAX_FRET } from '../model/pitch';
-import type { Bar, Beat, ChordShape, Direction, MasterBar, Note, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
+import type { Bar, Beat, ChordShape, Direction, MasterBar, Note, Rasgueado, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
 import { DIRECTION_IDS } from '../model/directions';
 import { MAX_VERSES } from '../model/lyrics';
+import { RASGUEADO_IDS, WHAMMY_RANGE } from '../model/expression';
 
 /** The .ctab format version this build writes. */
 export const CURRENT_VERSION = 1;
@@ -96,6 +97,7 @@ function parseMasterBar(v: unknown, index: number): MasterBar {
   const dirs = arr(m.directions).filter((d): d is Direction => typeof d === 'string' && DIRECTION_IDS.has(d));
   if (dirs.length) mb.directions = [...new Set(dirs)];
   if (index === 0 && m.pickup === true) mb.pickup = true;
+  if (m.tempoRamp === true && (index === 0 || mb.tempo)) mb.tempoRamp = true;
   return mb;
 }
 
@@ -180,6 +182,16 @@ function parseBeat(b: Raw, track: Track): Beat {
   else delete beat.grace;
   if (b.fermata === 'short' || b.fermata === 'medium' || b.fermata === 'long') beat.fermata = b.fermata;
   else delete beat.fermata;
+  if (b.hairpin === 'cresc' || b.hairpin === 'dim') beat.hairpin = b.hairpin;
+  else delete beat.hairpin;
+  const drums = track.kind === 'drums';
+  if (!drums && typeof b.rasgueado === 'string' && RASGUEADO_IDS.includes(b.rasgueado as Rasgueado)) beat.rasgueado = b.rasgueado as Rasgueado;
+  else delete beat.rasgueado;
+  const whammy = isObj(b.whammy) ? arr(b.whammy.points).filter(isObj) : [];
+  const [lo, hi] = WHAMMY_RANGE;
+  if (!drums && whammy.length && whammy.length <= 16 && whammy.every((q) => typeof q.offset === 'number' && typeof q.value === 'number')) {
+    beat.whammy = { points: whammy.map((q) => ({ offset: clampInt(q.offset, [0, 60], 0), value: clampInt(q.value, [lo, hi], 0) })) };
+  } else delete beat.whammy;
   // One note per string, inside the track's strings and frets.
   const notes = new Map<number, Note>();
   for (const n of arr(b.notes)) {
@@ -187,7 +199,10 @@ function parseBeat(b: Raw, track: Track): Beat {
     const string = n.string as number;
     if (string < 0 || string >= track.tuning.length || notes.has(string)) continue;
     const fret = track.kind === 'drums' ? 0 : clampInt(n.fret, [0, MAX_FRET], 0);
-    notes.set(string, { ...(n as unknown as Note), string, fret });
+    const note: Note = { ...(n as unknown as Note), string, fret };
+    if (drums || !Number.isInteger(n.leftFinger) || (n.leftFinger as number) < 0 || (n.leftFinger as number) > 4) delete note.leftFinger;
+    if (drums || !['p', 'i', 'm', 'a', 'c'].includes(n.rightFinger as string)) delete note.rightFinger;
+    notes.set(string, note);
   }
   beat.notes = [...notes.values()].sort((x, y) => x.string - y.string);
   return beat;

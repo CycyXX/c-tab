@@ -168,10 +168,14 @@ export class ScoreView {
 
   private renderNow({ song, view, tracks }: RenderOptions) {
     const settings = this.api.settings;
-    const optionsKey = `${view.layout}|${view.zoom}|${tracks.join(',')}`;
+    // Fingering shows next to the notes in standard notation; with tab only, above the staff
+    // (alphaTab can show it there for single notes only).
+    const tabOnly = tracks.every((t) => song.tracks[t]?.view === 'tab');
+    const optionsKey = `${view.layout}|${view.zoom}|${tracks.join(',')}|${tabOnly}`;
     if (optionsKey !== this.lastOptionsKey) {
       settings.display.layoutMode = view.layout === 'horizontal' ? alphaTab.LayoutMode.Horizontal : alphaTab.LayoutMode.Page;
       settings.display.scale = view.zoom;
+      settings.notation.fingeringMode = tabOnly ? alphaTab.FingeringMode.SingleNoteEffectBand : alphaTab.FingeringMode.ScoreDefault;
       this.api.updateSettings();
     }
     this.renderStart = performance.now();

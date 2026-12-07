@@ -72,6 +72,9 @@ export type DialogState =
   | { type: 'trainer' }
   | { type: 'lyrics' }
   | { type: 'tuner' }
+  | { type: 'whammy' }
+  | { type: 'rasgueado' }
+  | { type: 'fingering' }
   | { type: 'finder'; tab: 'chords' | 'scales' }
   | { type: 'preferences' }
   | { type: 'reference' }

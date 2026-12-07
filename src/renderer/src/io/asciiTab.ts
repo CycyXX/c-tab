@@ -2,6 +2,7 @@ import { barTicks, beatTicks } from '../model/durations';
 import { DRUM_LANES } from '../model/instruments';
 import { DIRECTIONS, directionLabel } from '../model/directions';
 import { lyricsByBeat } from '../model/lyrics';
+import { tempoRamps } from '../model/expression';
 import { pitchName } from '../model/pitch';
 import type { Beat, Note, Song, Track } from '../model/types';
 import { shapeText } from '../model/chords';
@@ -246,8 +247,14 @@ function layoutBar(
     .join(' ');
   if (sectionText) above[ROW_SECTIONS].push({ col: 0, text: sectionText });
   const prevTempo = b > 0 ? tempoAt(song, b - 1) : song.tempo;
-  if (mb.tempo && (mb.tempo !== prevTempo || (firstOfExport && b > 0)))
-    above[ROW_SECTIONS].push({ col: sectionText ? sectionText.length + 1 : 0, text: `(${mb.tempo} bpm)` });
+  const ramp = tempoRamps(song).starts.get(b);
+  const tempoText = [
+    mb.tempo && (mb.tempo !== prevTempo || (firstOfExport && b > 0)) ? `(${mb.tempo} bpm)` : '',
+    ramp ? (ramp === 'accel' ? 'accel.' : 'rit.') : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (tempoText) above[ROW_SECTIONS].push({ col: sectionText ? sectionText.length + 1 : 0, text: tempoText });
   if (!columns.length) {
     const fill = '-'.repeat(gap(end));
     lines.forEach((_, i) => (lines[i] += fill));

@@ -336,7 +336,13 @@ export class Player {
   private barTimeline(): TimelineBar[] {
     const cache = this.api.tickCache;
     if (this.timeline.cache !== cache) {
-      const lookups = (cache?.masterBars ?? []).map((m) => ({ bar: m.masterBar.index, startTick: m.start, endTick: m.end, tempo: m.tempo }));
+      const lookups = (cache?.masterBars ?? []).map((m) => ({
+        bar: m.masterBar.index,
+        startTick: m.start,
+        endTick: m.end,
+        tempo: m.tempo,
+        tempoChanges: m.tempoChanges.map((c) => ({ tick: c.tick, tempo: c.tempo })),
+      }));
       this.timeline = { cache, bars: barTimeline(lookups) };
     }
     return this.timeline.bars;

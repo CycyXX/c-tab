@@ -53,6 +53,40 @@ export interface Note {
   tap?: boolean;
   /** Trill to this fret. */
   trill?: number;
+  /** Fretting-hand finger: 0 = thumb, 1 = index … 4 = little finger. */
+  leftFinger?: LeftFinger;
+  /** Picking-hand finger (classical guitar): p, i, m, a, c. */
+  rightFinger?: RightFinger;
+}
+
+export type LeftFinger = 0 | 1 | 2 | 3 | 4;
+export type RightFinger = 'p' | 'i' | 'm' | 'a' | 'c';
+
+/** Rasgueado strokes, named as in Guitar Pro (see model/expression.ts). */
+export type Rasgueado =
+  | 'ii'
+  | 'mi'
+  | 'miiTriplet'
+  | 'miiAnapaest'
+  | 'pmpTriplet'
+  | 'pmpAnapaest'
+  | 'peiTriplet'
+  | 'peiAnapaest'
+  | 'paiTriplet'
+  | 'paiAnapaest'
+  | 'amiTriplet'
+  | 'amiAnapaest'
+  | 'ppp'
+  | 'amii'
+  | 'amip'
+  | 'eami'
+  | 'eamii'
+  | 'peami';
+
+/** Whammy bar on a beat: pitch over the beat's length (values below 0 dive down). */
+export interface Whammy {
+  /** offset 0..60 across the beat, value in quarter tones (-4 = a whole tone down). */
+  points: BendPoint[];
 }
 
 export interface Beat {
@@ -77,6 +111,15 @@ export interface Beat {
   fadeIn?: boolean;
   /** Hold sign over the beat (shown; playback keeps the written length). */
   fermata?: 'short' | 'medium' | 'long';
+  /** Whammy bar dive, dip or pull-up on the beat's notes. */
+  whammy?: Whammy;
+  /**
+   * Under a crescendo or decrescendo hairpin. A run of beats with the same value is one hairpin;
+   * playback gets louder or softer over it, to the next dynamics marking.
+   */
+  hairpin?: 'cresc' | 'dim';
+  /** Flamenco strumming pattern on the beat's chord. */
+  rasgueado?: Rasgueado;
 }
 
 export interface Voice {
@@ -110,6 +153,11 @@ export interface MasterBar {
   directions?: Direction[];
   /** First bar only: a pickup, as long as its notes (shorter than the time signature). */
   pickup?: boolean;
+  /**
+   * With a tempo set on this bar: the tempo changes gradually from here to the next tempo
+   * change (accel. or rit.), instead of jumping there.
+   */
+  tempoRamp?: boolean;
 }
 
 /** Jump targets and jumps, as in Guitar Pro. See model/directions.ts. */

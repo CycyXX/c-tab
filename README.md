@@ -100,6 +100,11 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Repeat start / end, section marker | Ctrl+Shift+R / Ctrl+Alt+R, Shift+M |
 | Segno, Coda, Fine, D.C. / D.S. jumps, pickup bar | in Bar properties (F6); playback follows the jumps |
 | Fermata | Shift+F |
+| Crescendo / decrescendo hairpin over the selected beats (playback gets louder or softer, to the next dynamics marking) | < / > |
+| Whammy bar: dive, dip, pre-dive, pull up | W |
+| Fingering of the note (fretting hand T 1 2 3 4, picking hand p i m a c) | F |
+| Rasgueado (flamenco strumming patterns, played back) | Note menu |
+| Gradual tempo change (accel. / rit.) to the next tempo change | in Bar properties (F6): "then gradually to" |
 | Lyrics of the current track (verses; syllables with -, two spaces skip a note) | Ctrl+Shift+L |
 | Line break (bar starts a new line) | Enter |
 | Bar, track, song properties | F6, F7, F5 |
@@ -116,6 +121,8 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 ## Limitations
 - Staves without tablature (MusicXML, piano, vocals) are imported onto a standard guitar or bass tuning; notes that don't fit are left out.
 - A fermata is shown but playback keeps the note's written length.
+- With tab only (no standard notation), fingering shows above single notes only (the fretting-hand finger if set), not on chords.
+- Hairpins change the loudness in steps of the dynamics levels (one step per beat at most).
 - Editing during playback stops playback. Pan changes take effect after the next edit.
 - All drum tracks play on the General MIDI drum channel, so their mute, solo and effects act on all drum tracks together.
 - The reference recording only opens network paths (\servershare) that you picked in C-Tab, not ones a song file points to.

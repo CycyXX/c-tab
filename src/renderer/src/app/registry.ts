@@ -133,6 +133,11 @@ export const COMMANDS: Record<string, CommandDef> = {
   'beat.pickDown': { label: 'Downstroke', group: 'Effects', run: () => cmd.togglePick('down') },
   'beat.pickUp': { label: 'Upstroke', group: 'Effects', run: () => cmd.togglePick('up') },
   'beat.fermata': { label: 'Fermata', group: 'Effects', run: cmd.toggleFermata },
+  'beat.whammy': { label: 'Whammy bar…', group: 'Effects', run: open({ type: 'whammy' }) },
+  'beat.crescendo': { label: 'Crescendo', group: 'Effects', run: () => cmd.toggleHairpin('cresc') },
+  'beat.decrescendo': { label: 'Decrescendo', group: 'Effects', run: () => cmd.toggleHairpin('dim') },
+  'beat.rasgueado': { label: 'Rasgueado…', group: 'Effects', run: open({ type: 'rasgueado' }) },
+  'note.fingering': { label: 'Fingering…', group: 'Effects', run: open({ type: 'fingering' }) },
   'beat.tremolo': { label: 'Tremolo picking', group: 'Effects', run: () => cmd.toggleTremolo(16) },
 
   // Bars

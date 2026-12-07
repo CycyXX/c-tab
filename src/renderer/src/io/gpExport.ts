@@ -9,6 +9,6 @@ import { toAlphaTab } from '../engine/toAlphaTab';
 export function exportGuitarPro(song: Song): Uint8Array {
   const settings = new Settings();
   // One MIDI channel per track, as in a MIDI file.
-  const { score } = toAlphaTab(song, settings, { midiFile: true });
+  const { score } = toAlphaTab(song, settings, { midiFile: true, guitarPro: true });
   return new exporter.Gp7Exporter().export(score, settings);
 }

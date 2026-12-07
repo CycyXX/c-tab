@@ -61,6 +61,10 @@ export function BarDialog() {
   const [targets, setTargets] = useState<Direction[]>((mb.directions ?? []).filter(isTarget));
   const [jump, setJump] = useState<Direction | ''>((endMb.directions ?? []).find((d) => !isTarget(d)) ?? '');
   const [pickup, setPickup] = useState(!!mb.pickup);
+  const [ramp, setRamp] = useState(!!mb.tempoRamp);
+  // The tempo the ramp leads to: the next bar that sets one.
+  let nextTempo: number | undefined;
+  for (let i = from + 1; i < st.song.masterBars.length && nextTempo === undefined; i++) nextTempo = st.song.masterBars[i].tempo;
 
   const onOk = () => {
     // Like the signatures, the swing feel only changes when it was edited, so bars of a
@@ -83,6 +87,7 @@ export function BarDialog() {
         endings,
         section: section.trim() || undefined,
         tempo: from > 0 && tempoChange ? tempo : undefined,
+        tempoRamp: tempoChange && ramp,
         lineBreak: from > 0 && lineBreak,
       },
       last: {
@@ -158,6 +163,13 @@ export function BarDialog() {
               onChange={(e) => setTempo(Math.max(1, Number(e.target.value)))}
             />
             <span>BPM</span>
+            <label
+              className="check"
+              title="The tempo changes gradually from here to the next tempo change (accel. or rit.), instead of jumping there"
+            >
+              <input type="checkbox" checked={tempoChange && ramp} disabled={!tempoChange} onChange={(e) => setRamp(e.target.checked)} /> then gradually to
+              {nextTempo ? ` ${nextTempo} BPM` : ' the next tempo (none set yet)'}
+            </label>
           </span>
         </Field>
         <Field label="Section marker">

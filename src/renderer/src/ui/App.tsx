@@ -23,6 +23,7 @@ import { LyricsDialog } from './dialogs/LyricsDialog';
 import { ChordDialog } from './dialogs/ChordDialog';
 import { Mixer } from './Mixer';
 import { TunerDialog } from './dialogs/TunerDialog';
+import { FingeringDialog, RasgueadoDialog, WhammyDialog } from './dialogs/ExpressionDialogs';
 import { FinderDialog } from './dialogs/FinderDialog';
 import {
   BendDialog,
@@ -112,6 +113,12 @@ function DialogFor({ d }: { d: NonNullable<ReturnType<typeof getState>['dialog']
       return <ChordDialog />;
     case 'tuner':
       return <TunerDialog />;
+    case 'whammy':
+      return <WhammyDialog />;
+    case 'rasgueado':
+      return <RasgueadoDialog />;
+    case 'fingering':
+      return <FingeringDialog />;
     case 'finder':
       return <FinderDialog tab={d.tab} />;
     case 'dynamics':

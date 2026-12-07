@@ -78,6 +78,10 @@ export const DEFAULT_BINDINGS: Binding[] = [
   { keys: 'Shift+U', command: 'beat.pickDown' },
   { keys: 'Shift+O', command: 'beat.tremolo' },
   { keys: 'Shift+F', command: 'beat.fermata' },
+  { keys: 'W', command: 'beat.whammy' },
+  { keys: '<', command: 'beat.crescendo' },
+  { keys: '>', command: 'beat.decrescendo' },
+  { keys: 'F', command: 'note.fingering' },
 
   // Editing
   { keys: 'Delete', command: 'edit.delete' },
