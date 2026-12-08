@@ -184,6 +184,8 @@ function parseBeat(b: Raw, track: Track): Beat {
   else delete beat.fermata;
   if (b.hairpin === 'cresc' || b.hairpin === 'dim') beat.hairpin = b.hairpin;
   else delete beat.hairpin;
+  if (b.fadeIn === true) beat.fadeIn = true;
+  else delete beat.fadeIn;
   const drums = track.kind === 'drums';
   if (!drums && typeof b.rasgueado === 'string' && RASGUEADO_IDS.includes(b.rasgueado as Rasgueado)) beat.rasgueado = b.rasgueado as Rasgueado;
   else delete beat.rasgueado;

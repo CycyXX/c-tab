@@ -2,7 +2,7 @@
  * Editor commands: everything the keyboard, menus, toolbar and mouse can do to the song.
  */
 import type { Draft } from 'immer';
-import { fitToBar, longer, shorter, voiceFill } from '../model/durations';
+import { barTicks, beatTicks, fitToBar, longer, longerWithin, shorter, voiceFill } from '../model/durations';
 import { clampCapo, clampPitch, clampTempo, clampTimeDen, clampTimeNum } from '../model/limits';
 import { emptyBar, newTrack, type NewTrackOptions } from '../model/factory';
 import { MAX_FRET, placePitches } from '../model/pitch';
@@ -52,8 +52,32 @@ function forTargetBeats(
     for (let t = r.track0; t <= r.track1; t++) forEachBeatInRange(song as Song, r, t, (b, bar) => fn(b as Draft<Beat>, t, bar));
     return;
   }
+  const picked = s().picked;
+  if (picked.length) {
+    // The beats the picked notes are in, each once.
+    const seen = new Set<string>();
+    for (const p of picked) {
+      const key = `${p.track}:${p.bar}:${p.voice}:${p.beat}`;
+      const beat = cursorBeat(song as Song, p);
+      if (!beat || seen.has(key)) continue;
+      seen.add(key);
+      fn(beat as Draft<Beat>, p.track, p.bar);
+    }
+    return;
+  }
   const beat = cursorBeat(song as Song, c);
   if (beat) fn(beat as Draft<Beat>, c.track, c.bar);
+}
+
+/** The picked notes that are still there, in song order. */
+function pickedNotesAt(song: Draft<Song>): NoteAt[] {
+  const out: NoteAt[] = [];
+  for (const p of s().picked) {
+    const beat = cursorBeat(song as Song, p);
+    const n = beat && noteOnString(beat, p.string);
+    if (n) out.push({ note: n as Draft<Note>, at: p });
+  }
+  return out;
 }
 
 /** Notes targeted by note effects: all notes in the selection, or the note under the cursor. */
@@ -63,6 +87,7 @@ function targetNotes(song: Draft<Song>, c: Cursor, r: Range | null): Draft<Note>
     forTargetBeats(song, c, r, (b) => out.push(...b.notes));
     return out;
   }
+  if (s().picked.length) return pickedNotesAt(song).map((p) => p.note);
   const beat = cursorBeat(song as Song, c);
   const n = beat && noteOnString(beat, c.string);
   if (n) out.push(n as Draft<Note>);
@@ -77,6 +102,7 @@ interface NoteAt {
 
 /** Like targetNotes, with the position of each note's beat. */
 function targetNotesAt(song: Draft<Song>, c: Cursor, r: Range | null): NoteAt[] {
+  if (!r && s().picked.length) return pickedNotesAt(song);
   if (!r) {
     const beat = cursorBeat(song as Song, c);
     const n = beat && noteOnString(beat, c.string);
@@ -100,7 +126,65 @@ function cursorBeatNotes(song: Draft<Song>, c: Cursor): NoteAt[] {
 export function setCursor(c: Partial<Cursor>, extend = false) {
   const st = s();
   const next = clampCursor(st.song, { ...st.cursor, ...c });
-  setState({ cursor: next, anchor: extend ? (st.anchor ?? st.cursor) : null });
+  setState({ cursor: next, anchor: extend ? (st.anchor ?? st.cursor) : null, picked: [] });
+}
+
+const sameNote = (a: Cursor, b: Cursor) =>
+  a.track === b.track && a.bar === b.bar && a.voice === b.voice && a.beat === b.beat && a.string === b.string;
+const songOrder = (a: Cursor, b: Cursor) => a.track - b.track || a.bar - b.bar || a.beat - b.beat || a.string - b.string;
+
+function noteAt(song: Song, p: Cursor): Note | undefined {
+  const beat = cursorBeat(song, p);
+  return beat && noteOnString(beat, p.string);
+}
+
+function pickedStatus(n: number) {
+  status(n ? `${n} note${n > 1 ? 's' : ''} picked: note commands apply to ${n > 1 ? 'them' : 'it'} (Esc to clear)` : 'No notes picked');
+}
+
+/**
+ * Ctrl+click: adds the note at `p` to the picked notes, or takes it out again. The first
+ * Ctrl+click also picks the note under the cursor, like Ctrl+click in a list adds to the
+ * item already chosen.
+ */
+export function togglePickedNote(p: Cursor) {
+  const st = s();
+  const at = clampCursor(st.song, p);
+  if (!noteAt(st.song, at)) {
+    // No note there: only the cursor moves.
+    setState({ cursor: at, anchor: null });
+    return;
+  }
+  let picked = st.picked;
+  if (!picked.length && !st.anchor && noteAt(st.song, st.cursor) && !sameNote(st.cursor, at)) picked = [st.cursor];
+  picked = picked.some((q) => sameNote(q, at)) ? picked.filter((q) => !sameNote(q, at)) : [...picked, at];
+  picked = [...picked].sort(songOrder);
+  setState({ cursor: at, anchor: null, picked });
+  pickedStatus(picked.length);
+}
+
+/** Ctrl+drag: picks every note between two corners (beats from one to the other, strings between), added to `base`. */
+export function pickNotesBetween(a: Cursor, b: Cursor, base: Cursor[]) {
+  const st = s();
+  const song = st.song;
+  if (a.track !== b.track) return;
+  const [from, to] = songOrder(a, b) <= 0 || (a.bar === b.bar && a.beat === b.beat) ? [a, b] : [b, a];
+  const lo = Math.min(a.string, b.string);
+  const hi = Math.max(a.string, b.string);
+  const picked = [...base];
+  for (let bar = from.bar; bar <= to.bar; bar++) {
+    const beats = song.tracks[a.track].bars[bar]?.voices[a.voice]?.beats ?? [];
+    const first = bar === from.bar ? from.beat : 0;
+    const last = bar === to.bar ? Math.min(to.beat, beats.length - 1) : beats.length - 1;
+    for (let beat = first; beat <= last; beat++)
+      for (const n of beats[beat].notes) {
+        const p = { track: a.track, bar, voice: a.voice, beat, string: n.string };
+        if (n.string >= lo && n.string <= hi && !picked.some((q) => sameNote(q, p))) picked.push(p);
+      }
+  }
+  picked.sort(songOrder);
+  setState({ cursor: clampCursor(song, b), anchor: null, picked });
+  pickedStatus(picked.length);
 }
 
 function canUseSlot(song: Song, c: Cursor): boolean {
@@ -185,13 +269,14 @@ export function selectAll() {
   const lastBar = st.song.masterBars.length - 1;
   const beats = st.song.tracks[st.cursor.track].bars[lastBar].voices[st.cursor.voice]?.beats.length ?? 0;
   setState({
+    picked: [],
     anchor: { ...st.cursor, bar: 0, beat: 0 },
     cursor: { ...st.cursor, bar: lastBar, beat: Math.max(0, beats - 1) },
   });
 }
 
 export function clearSelection() {
-  setState({ anchor: null });
+  setState({ anchor: null, picked: [] });
 }
 
 // ---------------------------------------------------------------------------------------
@@ -270,6 +355,15 @@ export function deleteNotes() {
     deleteSelection();
     return;
   }
+  if (st.picked.length) {
+    edit('Delete notes', (song) => {
+      for (const { note, at } of pickedNotesAt(song)) {
+        const beat = cursorBeat(song as Song, at) as Draft<Beat>;
+        beat.notes.splice(beat.notes.indexOf(note), 1);
+      }
+    });
+    return;
+  }
   edit('Delete note', (song, c) => {
     const beat = cursorBeat(song as Song, c);
     if (!beat) return;
@@ -325,8 +419,66 @@ export function insertBeat() {
   });
 }
 
+/**
+ * Calls fn for each bar of a selection, in every selected track, saying whether the selection
+ * covers the whole bar (an empty bar always counts as covered).
+ */
+function forSelectedBars(song: Song, r: Range, fn: (track: number, bar: number, whole: boolean, from: number, to: number) => void) {
+  for (let t = r.track0; t <= r.track1; t++)
+    for (let bar = r.start.bar; bar <= r.end.bar; bar++) {
+      const beats = voiceOf(song, t, bar, r.voice).beats;
+      const from = bar === r.start.bar ? r.start.beat : 0;
+      const to = bar === r.end.bar ? Math.min(r.end.beat, beats.length - 1) : beats.length - 1;
+      fn(t, bar, beats.length === 0 || (from === 0 && to >= beats.length - 1), from, to);
+    }
+}
+
+/**
+ * The notes that R would replace with rests over the selection (none without a selection), and
+ * in how many bars they are: the caller asks first when there are some. Rests do not count.
+ */
+export function notesUnderRests(): { notes: number; bars: number } {
+  const st = s();
+  const r = selectionRange(st);
+  let notes = 0;
+  const bars = new Set<string>();
+  if (!r) return { notes, bars: 0 };
+  forSelectedBars(st.song, r, (t, bar, whole, from, to) => {
+    const beats = st.song.tracks[t].bars[bar].voices[r.voice]?.beats ?? [];
+    for (let i = whole ? 0 : from; i <= (whole ? beats.length - 1 : to); i++) {
+      if (!beats[i]?.notes.length) continue;
+      notes += beats[i].notes.length;
+      bars.add(`${t}:${bar}`);
+    }
+  });
+  return { notes, bars: bars.size };
+}
+
 export function toggleRest() {
-  const { input } = s();
+  const st = s();
+  const { input } = st;
+  const r = selectionRange(st);
+  if (r) {
+    // A selection: each whole bar becomes one bar-long rest; selected beats of a bar that is
+    // only partly selected become rests.
+    let bars = 0;
+    edit(
+      'Rests',
+      (song) => {
+        forSelectedBars(song as Song, r, (t, bar, whole, from, to) => {
+          const v = voiceOf(song as Song, t, bar, r.voice);
+          if (whole) {
+            v.beats = [];
+            fillWithRests(song as Song, t, bar, r.voice);
+            bars++;
+          } else for (let i = from; i <= to; i++) v.beats[i].notes = [];
+        });
+      },
+      { keepSelection: true },
+    );
+    if (bars) status(`Rests: ${bars} whole bar${bars > 1 ? 's' : ''}`);
+    return;
+  }
   edit('Rest', (song, c) => {
     const v = voiceOf(song as Song, c.track, c.bar, c.voice);
     if (c.beat >= v.beats.length) {
@@ -342,10 +494,17 @@ export function toggleRest() {
   });
 }
 
+/** Fills the rest of the bar with rests; with a selection, every selected bar. */
 export function fillBarWithRests() {
-  edit('Fill with rests', (song, c) => {
-    fillWithRests(song as Song, c.track, c.bar, c.voice);
-  });
+  const r = selectionRange(s());
+  edit(
+    'Fill with rests',
+    (song, c) => {
+      if (r) forSelectedBars(song as Song, r, (t, bar) => fillWithRests(song as Song, t, bar, r.voice));
+      else fillWithRests(song as Song, c.track, c.bar, c.voice);
+    },
+    { keepSelection: !!r },
+  );
 }
 
 // ---------------------------------------------------------------------------------------
@@ -379,10 +538,46 @@ export function setDuration(d: DurationValue) {
   if (s().anchor || cursorBeat(s().song, s().cursor)) applyToBeats('Duration', (b) => void (b.duration = d));
 }
 
+/**
+ * One step longer, but never past the end of the bar: the notes after it are not pushed into
+ * the next bar. When the step does not fit, the longest value that does; when nothing longer
+ * fits, the note stays as it is.
+ */
 export function durationLonger() {
   const st = s();
-  const b = cursorBeat(st.song, st.cursor);
-  setDuration(longer(b?.duration ?? st.input.duration));
+  const r = selectionRange(st);
+  if (!r && !st.picked.length && !cursorBeat(st.song, st.cursor)) {
+    // The free place after the last beat: only the length for the next note changes.
+    setState({ input: { ...st.input, duration: longer(st.input.duration) } });
+    return;
+  }
+  let stuck = 0;
+  let capped = 0;
+  edit(
+    'Longer',
+    (song, c) => {
+      const voice = r ? r.voice : c.voice;
+      forTargetBeats(song, c, r, (b, t, bar) => {
+        if (b.grace) return;
+        const v = voiceOf(song as Song, t, bar, voice);
+        const others = v.beats.reduce((sum, x) => (x === b ? sum : sum + beatTicks(x)), 0);
+        const next = longerWithin(b, barTicks((song as Song).masterBars[bar]) - others);
+        if (!next) {
+          stuck++;
+          return;
+        }
+        if (next.duration !== longer(b.duration) || next.dots !== b.dots) capped++;
+        b.duration = next.duration;
+        if (next.dots) b.dots = next.dots;
+        else delete b.dots;
+      });
+    },
+    { keepSelection: true },
+  );
+  const now = cursorBeat(s().song, s().cursor);
+  if (now) setState({ input: { ...s().input, duration: now.duration } });
+  if (stuck) status('No room in the bar for a longer note');
+  else if (capped) status('As long as fits in the bar');
 }
 
 export function durationShorter() {
@@ -465,7 +660,7 @@ export function toggleNoteFlag(flag: NoteFlag) {
   const st = s();
   const r = selectionRange(st);
   // Palm mute and let ring apply to the whole beat when no selection, like Guitar Pro.
-  const wholeBeat = !r && (flag === 'palmMute' || flag === 'letRing');
+  const wholeBeat = !r && !st.picked.length && (flag === 'palmMute' || flag === 'letRing');
   const ok = edit(
     FLAG_LABELS[flag],
     (song, c) => {
@@ -544,6 +739,15 @@ export function cycleSlide() {
   const order: (Note['slideOut'] | undefined)[] = [undefined, 'legato', 'shift', 'down', 'up'];
   const next = order[(order.indexOf(n?.slideOut) + 1) % order.length];
   setNoteProp('Slide', 'slideOut', next, false);
+}
+
+/** I cycles the slide into the note: none -> from below -> from above -> none. */
+export function cycleSlideIn() {
+  const st = s();
+  const n = cursorBeat(st.song, st.cursor)?.notes.find((x) => x.string === st.cursor.string);
+  const order: (Note['slideIn'] | undefined)[] = [undefined, 'below', 'above'];
+  const next = order[(order.indexOf(n?.slideIn) + 1) % order.length];
+  setNoteProp(next === 'below' ? 'Slide in from below' : next === 'above' ? 'Slide in from above' : 'No slide in', 'slideIn', next, false);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -666,15 +870,18 @@ export function transpose(semitones: number) {
     semitones > 0 ? 'Transpose up' : 'Transpose down',
     (song, c) => {
       const beats: { beat: Draft<Beat>; track: Track }[] = [];
-      if (r) forTargetBeats(song, c, r, (b, t) => beats.push({ beat: b, track: song.tracks[t] as Track }));
+      const picked = r ? [] : st.picked;
+      if (r || picked.length) forTargetBeats(song, c, r, (b, t) => beats.push({ beat: b, track: song.tracks[t] as Track }));
       else {
         const b = cursorBeat(song as Song, c);
         if (b) beats.push({ beat: b as Draft<Beat>, track: song.tracks[c.track] as Track });
       }
       for (const { beat, track } of beats) {
         if (track.kind === 'drums') continue;
-        const only = r ? null : c.string;
-        const notes = beat.notes.filter((n) => only === null || n.string === only);
+        // Picked notes: only those of this beat. Cursor: the note on its string.
+        const pickedHere = picked.length ? pickedNotesAt(song).filter((p) => cursorBeat(song as Song, p.at) === beat).map((p) => p.note) : null;
+        const only = r || pickedHere ? null : c.string;
+        const notes = beat.notes.filter((n) => (pickedHere ? pickedHere.includes(n) : only === null || n.string === only));
         for (const n of notes) {
           const fret = n.fret + semitones;
           if (fret >= 0 && fret <= MAX_FRET) {

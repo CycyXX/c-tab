@@ -104,6 +104,11 @@ export interface EditorState {
   cursor: Cursor;
   /** Selection anchor; the selection spans anchor..cursor. Null = no selection. */
   anchor: Cursor | null;
+  /**
+   * Single notes picked in the tab (Ctrl+click, Ctrl+drag), in song order; note commands act
+   * on them. Each is the note's beat position and its string.
+   */
+  picked: Cursor[];
   input: InputState;
   view: ViewState;
   play: PlayState;
@@ -127,6 +132,7 @@ export const useEditor = create<EditorState>()(() => ({
   filePath: null,
   cursor: { ...initialCursor },
   anchor: null,
+  picked: [],
   input: { duration: 8, dots: 0 },
   view: { ...DEFAULT_VIEW, multiTrack: false, scale: null, staff: null },
   play: { playing: false, ready: false, loop: false, metronome: false, countIn: false, preview: true, speed: 1, focus: false, trainer: { on: false, from: 0.6, to: 1, step: 0.05 }, time: 0, endTime: 0 },
@@ -219,6 +225,7 @@ export function edit(
     baseChangeId,
     redoStack: [],
     anchor: opts.keepSelection ? s.anchor : null,
+    picked: opts.keepSelection ? s.picked : [],
     status: label,
   });
   return true;
@@ -235,6 +242,7 @@ export function undo() {
     undoStack: s.undoStack.slice(0, -1),
     redoStack: [...s.redoStack, entry],
     anchor: null,
+    picked: [],
     status: `Undo: ${entry.label}`,
   });
 }
@@ -250,6 +258,7 @@ export function redo() {
     undoStack: [...s.undoStack, entry],
     redoStack: s.redoStack.slice(0, -1),
     anchor: null,
+    picked: [],
     status: `Redo: ${entry.label}`,
   });
 }
@@ -261,6 +270,7 @@ export function loadDocument(song: Song, filePath: string | null) {
     filePath,
     cursor: clampCursor(song, { ...initialCursor }),
     anchor: null,
+    picked: [],
     undoStack: [],
     redoStack: [],
     baseChangeId: 0,

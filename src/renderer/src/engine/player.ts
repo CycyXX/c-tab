@@ -6,6 +6,7 @@ import type { Cursor } from '../editor/store';
 import type { ScoreView } from './scoreView';
 import { barSpans, humanizeMidi, isHumanizeEnabled } from './humanize';
 import { letRingMidi } from './letRing';
+import { accentMetronome } from './metronomeAccent';
 import { letsRing } from '../model/instruments';
 import { resetEffects, sendPlaybackSpeed } from './fx/bridge';
 import { applyTaps, barTimeline, recordingAt, syncAnchors, type SyncAnchor, type Tap, type TimelineBar } from './referenceSync';
@@ -85,11 +86,18 @@ export class Player {
       } catch (e) {
         console.warn('Let ring failed', e);
       }
-      if (!isHumanizeEnabled()) return;
+      if (isHumanizeEnabled()) {
+        try {
+          humanizeMidi(file, score, spans);
+        } catch (e) {
+          console.warn('Humanize failed', e);
+        }
+      }
+      // The metronome's bell on the first beat of each bar (last, so nothing above moves it).
       try {
-        humanizeMidi(file, score, spans);
+        accentMetronome(file);
       } catch (e) {
-        console.warn('Humanize failed', e);
+        console.warn('Metronome accent failed', e);
       }
     });
     api.midiLoaded.on(() => {
@@ -124,6 +132,9 @@ export class Player {
     const beat = this.view.atBeat(c.track, c.bar, c.voice, c.beat);
     if (!beat || beat.notes.length === 0) return;
     try {
+      // A single beat has no clicks of its own, so the synthesizer would add metronome clicks
+      // to it: no metronome while entering notes. Playback turns it back on (applyMetronome).
+      if (this.api.metronomeVolume !== 0) this.api.metronomeVolume = 0;
       this.api.playBeat(beat);
       this.previewAt = performance.now();
     } catch (e) {
@@ -160,8 +171,7 @@ export class Player {
    */
   applyOptions() {
     const { play } = getState();
-    const metronome = play.metronome ? 1 : 0;
-    if (this.api.metronomeVolume !== metronome) this.api.metronomeVolume = metronome;
+    this.applyMetronome();
     const countIn = play.countIn ? 1 : 0;
     if (this.api.countInVolume !== countIn) this.api.countInVolume = countIn;
     if (Math.abs(this.api.playbackSpeed - play.speed) > 1e-6) this.api.playbackSpeed = play.speed;
@@ -169,6 +179,12 @@ export class Player {
     if (this.api.isLooping !== play.loop) this.api.isLooping = play.loop;
     if (this.audio) this.audio.playbackRate = this.referenceRate();
     this.applyMix();
+  }
+
+  /** Metronome on or off as chosen (a note preview turns it off while it sounds). */
+  private applyMetronome() {
+    const metronome = getState().play.metronome ? 1 : 0;
+    if (this.api.metronomeVolume !== metronome) this.api.metronomeVolume = metronome;
   }
 
   toggle() {
@@ -187,6 +203,7 @@ export class Player {
     const mb = this.view.converted?.score.masterBars[st.cursor.bar];
     if (cache && mb) this.api.tickPosition = cache.getMasterBarStart(mb);
     if (st.play.loop) this.applyLoopRange();
+    this.applyMetronome();
     this.api.play();
   }
 
@@ -210,6 +227,7 @@ export class Player {
       this.api.tickPosition = cache.getBeatStart(beat);
     }
     if (getState().play.loop) this.applyLoopRange();
+    this.applyMetronome();
     this.api.play();
   }
 

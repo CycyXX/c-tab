@@ -420,6 +420,12 @@ button.panel-close:hover:not(:disabled) {
 .sel {
   background: rgba(79, 163, 224, 0.22);
 }
+/* Notes picked with Ctrl+click or Ctrl+drag. */
+.picked-note {
+  border: 2px solid var(--accent2);
+  border-radius: 3px;
+  background: rgba(79, 163, 224, 0.3);
+}
 .bar-under {
   background: rgba(224, 179, 65, 0.85);
 }

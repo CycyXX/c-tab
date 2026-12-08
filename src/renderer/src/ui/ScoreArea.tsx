@@ -3,9 +3,9 @@ import { ScoreView } from '../engine/scoreView';
 import { Player } from '../engine/player';
 import { sendTrackEffects } from '../engine/fx/bridge';
 import { runtime } from '../app/runtime';
-import { getState, setState, useEditor, type EditorState, type ViewState } from '../editor/store';
+import { getState, setState, useEditor, type Cursor, type EditorState, type ViewState } from '../editor/store';
 import { selectionRange } from '../editor/selection';
-import { setCursor } from '../editor/commands';
+import { pickNotesBetween, setCursor, togglePickedNote } from '../editor/commands';
 import type { Song } from '../model/types';
 
 /** Calls both handlers. */
@@ -68,7 +68,7 @@ export function ScoreArea() {
     let followCursor = false;
     const drawOverlay = () => {
       const s = getState();
-      const rect = view.drawOverlay(s.song, s.cursor, selectionRange(s), true);
+      const rect = view.drawOverlay(s.song, s.cursor, selectionRange(s), true, s.picked);
       if (rect && followCursor && !s.play.playing) {
         followCursor = false;
         const pad = 50;
@@ -113,7 +113,7 @@ export function ScoreArea() {
       } else if (s.play.focus !== prev.play.focus || (s.play.focus && s.cursor.track !== prev.cursor.track)) applyMixer(s);
       // Pages side by side: the sheets move, the score is not rendered again.
       if (s.view.pages !== prev.view.pages) view.setPages(s.view.pages);
-      if (s.cursor !== prev.cursor || s.anchor !== prev.anchor) {
+      if (s.cursor !== prev.cursor || s.anchor !== prev.anchor || s.picked !== prev.picked) {
         followCursor = true;
         drawOverlay();
       }
@@ -163,6 +163,10 @@ export function ScoreArea() {
     if (!hit) return;
     e.preventDefault();
     scrollRef.current?.focus();
+    if ((e.ctrlKey || e.metaKey) && hit.string !== null) {
+      pickWithMouse(view, { ...hit, string: hit.string, voice: getState().cursor.voice });
+      return;
+    }
     const patch = { track: hit.track, bar: hit.bar, voice: getState().cursor.voice, beat: hit.beat, ...(hit.string !== null ? { string: hit.string } : {}) };
     setCursor(patch, e.shiftKey);
     const anchor = e.shiftKey ? getState().anchor : null;
@@ -187,12 +191,38 @@ export function ScoreArea() {
     window.addEventListener('mouseup', onUp);
   };
 
+  /**
+   * Ctrl+click picks a tab note (or takes it out); Ctrl+drag picks every note in the rectangle
+   * between where the drag started and the mouse.
+   */
+  const pickWithMouse = (view: ScoreView, start: Cursor) => {
+    const base = getState().picked;
+    let dragged = false;
+    const onMove = (ev: MouseEvent) => {
+      const host = hostRef.current!.getBoundingClientRect();
+      const h = view.hitTest(ev.clientX - host.left, ev.clientY - host.top);
+      if (!h || h.string === null || h.track !== start.track) return;
+      if (!dragged && h.bar === start.bar && h.beat === start.beat && h.string === start.string) return;
+      dragged = true;
+      pickNotesBetween(start, { ...start, bar: h.bar, beat: h.beat, string: h.string }, base);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (!dragged) togglePickedNote(start);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   const onDoubleClick = (e: React.MouseEvent) => {
     const view = runtime.view;
-    if (!view) return;
+    // Ctrl+clicks pick notes, quickly one after the other: no dialog.
+    if (!view || e.ctrlKey || e.metaKey) return;
     const { x, y } = pointFromEvent(e);
     const hit = view.hitTest(x, y);
-    if (hit && hit.string === null) setState({ dialog: { type: 'bar' } });
+    // Anywhere in a bar, standard notation or tab: the bar properties (F6).
+    if (hit) setState({ dialog: { type: 'bar' } });
   };
 
   return (

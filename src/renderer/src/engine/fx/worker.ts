@@ -24,6 +24,48 @@ interface Synth {
   __ctabFx?: FxMixer | null;
 }
 
+/** General MIDI percussion keys: alphaTab's metronome click, and the claves it plays instead. */
+export const METRONOME_CLICK = 33;
+export const CLAVES = 75;
+
+interface NoteMethods {
+  _metronomeChannel: number;
+  channelNoteOn(channel: number, key: number, velocity: number): void;
+  channelNoteOff(channel: number, key: number): void;
+}
+
+interface Sequencer {
+  percussionKeys: Set<number>;
+  createStateFromFile(file: unknown): unknown;
+}
+
+/**
+ * The metronome sounds like claves: its notes on its own channel use the claves key instead of
+ * the click (the accent on the first beat, made in metronomeAccent.ts, still applies).
+ *
+ * alphaTab loads only the drum sounds a song uses, and the click: the sequencer, reading a song,
+ * also asks for the claves. Without their samples the synthesizer would play garbage.
+ */
+export function patchMetronomeSound(proto: Partial<NoteMethods>, sequencer: Partial<Sequencer>): boolean {
+  const on = proto.channelNoteOn;
+  const off = proto.channelNoteOff;
+  const read = sequencer.createStateFromFile;
+  if (typeof on !== 'function' || typeof off !== 'function' || typeof read !== 'function') return false;
+  sequencer.createStateFromFile = function (this: Sequencer, file) {
+    const state = read.call(this, file);
+    this.percussionKeys?.add(CLAVES);
+    return state;
+  };
+  const key = (synth: NoteMethods, channel: number, k: number) => (channel === synth._metronomeChannel && k === METRONOME_CLICK ? CLAVES : k);
+  proto.channelNoteOn = function (this: NoteMethods, channel, k, velocity) {
+    on.call(this, channel, key(this, channel, k), velocity);
+  };
+  proto.channelNoteOff = function (this: NoteMethods, channel, k) {
+    off.call(this, channel, key(this, channel, k));
+  };
+  return true;
+}
+
 interface Voice {
   playingChannel: number;
   render(f: Synth, out: Float32Array, offset: number, count: number, muted: boolean): void;
@@ -72,8 +114,14 @@ export function installSynthFx(alphaTab: typeof AlphaTab) {
       resetSamples: () => undefined,
       activate: () => undefined,
     };
-    const probe = new alphaTab.synth.AlphaSynth(output as unknown as AlphaTab.synth.ISynthOutput, 500) as unknown as { synthesizer?: Synth };
+    const probe = new alphaTab.synth.AlphaSynth(output as unknown as AlphaTab.synth.ISynthOutput, 500) as unknown as {
+      synthesizer?: Synth;
+      sequencer?: object;
+    };
     const proto = probe.synthesizer ? (Object.getPrototypeOf(probe.synthesizer) as Synth) : null;
+    const sequencer = probe.sequencer ? (Object.getPrototypeOf(probe.sequencer) as Partial<Sequencer>) : null;
+    if (!proto || !sequencer || !patchMetronomeSound(proto as unknown as Partial<NoteMethods>, sequencer))
+      console.warn('[C-Tab] Metronome keeps its click: unexpected alphaTab synthesizer');
     if (!proto || typeof proto._fillWorkingBuffer !== 'function' || !Array.isArray(probe.synthesizer?._voices)) {
       console.warn('[C-Tab] Track effects unavailable: unexpected alphaTab synthesizer');
       return;

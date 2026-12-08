@@ -525,7 +525,7 @@ export class ScoreView {
   }
 
   /** Redraws cursor, selection and bar-fill markers. Returns the cursor rectangle. */
-  drawOverlay(song: Song, cursor: Cursor, range: Range | null, showCursor: boolean): Bounds | null {
+  drawOverlay(song: Song, cursor: Cursor, range: Range | null, showCursor: boolean, picked: Cursor[] = []): Bounds | null {
     const o = this.overlay;
     const parts: string[] = [];
     let cursorRect: Bounds | null = null;
@@ -565,6 +565,14 @@ export class ScoreView {
           parts.push(rect('sel', { x: a.rx, y: g.area.y - 4, w: z.rx + z.rw - a.rx, h: g.area.h + 8 }));
         }
       }
+    }
+
+    // Picked notes (in the tab).
+    for (const p of picked) {
+      const col = this.columnFor(p);
+      if (!col?.bar.tab) continue;
+      const y = this.stringY(col.bar.tab, col.bar.strings, p.string);
+      parts.push(rect('picked-note', { x: col.x, y: y - 8, w: col.w, h: 16 }));
     }
 
     // Cursor.

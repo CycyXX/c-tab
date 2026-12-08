@@ -2,6 +2,9 @@ import { model, type Settings } from '@coderline/alphatab';
 import type { Beat, Direction, Dynamic, Note, Rasgueado, RightFinger, Song, Track } from '../model/types';
 import { lyricsByBeat } from '../model/lyrics';
 import { hairpinLevels, tempoRamps } from '../model/expression';
+import { isTieContinuation } from './swell';
+// Plays slides into a note like a grace note, landing on the beat.
+import './slideIn';
 
 /** Identifies a beat in our model. beat === -1 marks the placeholder of an empty voice. */
 export interface BeatRef {
@@ -339,7 +342,8 @@ function convertBeat(
   else if (beat.technique === 'slap') ab.slap = true;
   else if (beat.technique === 'pop') ab.pop = true;
   if (beat.tremolo) ab.tremoloSpeed = beat.tremolo as unknown as model.Duration;
-  if (beat.fadeIn) ab.fade = model.FadeType.FadeIn;
+  // A chord tied over keeps sounding: its swell is the one of the beat it is tied from.
+  if (beat.fadeIn && !isTieContinuation(beat)) ab.fade = model.FadeType.FadeIn;
   if (beat.hairpin) ab.crescendo = beat.hairpin === 'cresc' ? model.CrescendoType.Crescendo : model.CrescendoType.Decrescendo;
   if (!isDrums) {
     if (beat.whammy?.points.length) for (const p of beat.whammy.points) ab.addWhammyBarPoint(new model.BendPoint(p.offset, p.value));

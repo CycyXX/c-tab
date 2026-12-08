@@ -6,7 +6,7 @@ import { getState, isDirty, loadDocument, markSaved, redo, setState, undo } from
 import { bindingId, bindingsFor, eventToKeys, findBinding, setKeymapOverrides } from '../src/renderer/src/app/keymap';
 import { paletteEntries, searchPalette } from '../src/renderer/src/app/palette';
 import { newSong } from '../src/renderer/src/model/factory';
-import { barTicks, voiceFill, voiceTicks, ticksToDurations } from '../src/renderer/src/model/durations';
+import { barTicks, longerWithin, voiceFill, voiceTicks, ticksToDurations } from '../src/renderer/src/model/durations';
 import { parsePitch, pitchName, placePitches } from '../src/renderer/src/model/pitch';
 import { parseSong, serializeSong, suggestedFileName } from '../src/renderer/src/io/ctabFile';
 import { exportMidi } from '../src/renderer/src/io/midiExport';
@@ -169,6 +169,205 @@ describe('clipboard', () => {
     clip.duplicate();
     expect(getState().song.masterBars.length).toBe(5);
     expect(beats(0, 1)).toBe('4:0/3');
+  });
+
+  const at = () => ({ bar: getState().cursor.bar, beat: getState().cursor.beat });
+
+  it('puts the cursor at the end of the pasted beats', () => {
+    // Three beats, two of them copied (all the beats of a bar would copy the bar).
+    cmd.setFret(1);
+    cmd.moveBeat(1);
+    cmd.setFret(2);
+    cmd.moveBeat(1);
+    cmd.setFret(3);
+    setState({ anchor: { ...getState().cursor, beat: 0 }, cursor: { ...getState().cursor, beat: 1 } });
+    clip.copy();
+    cmd.setCursor({ bar: 1, beat: 0 });
+    setState({ anchor: null });
+    clip.paste(false);
+    // The bar is not full: the free place after the pasted beats.
+    expect(at()).toEqual({ bar: 1, beat: 2 });
+    clip.paste(false);
+    expect(beats(0, 1)).toBe('4:0/1 4:0/2 4:0/1 4:0/2');
+    // The bar is full now: the next bar.
+    expect(at()).toEqual({ bar: 2, beat: 0 });
+    // Pasted over the end of a bar, the second beat lands in the next bar.
+    cmd.setCursor({ bar: 0, beat: 3 });
+    clip.paste(true);
+    expect(beats(0, 0)).toBe('4:0/1 4:0/2 4:0/3 4:0/1');
+    expect(at()).toEqual({ bar: 1, beat: 1 });
+    // Ctrl+D on a beat: after its copy.
+    cmd.setCursor({ bar: 3, beat: 0 });
+    cmd.setFret(5);
+    cmd.moveBeat(1);
+    cmd.setFret(6);
+    cmd.setCursor({ bar: 3, beat: 0 });
+    setState({ anchor: { ...getState().cursor } });
+    clip.duplicate();
+    expect(beats(0, 3)).toBe('4:0/5 4:0/5 4:0/6');
+    expect(at()).toEqual({ bar: 3, beat: 2 });
+  });
+
+  it('pastes bars without their section markers, keeping those pasted over, and goes after them', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 4);
+    song.masterBars[0].section = 'Chorus';
+    song.masterBars[2].section = 'Bridge';
+    loadDocument(song, null);
+    cmd.setFret(3);
+    setState({ anchor: { ...getState().cursor, beat: 0 }, cursor: { ...getState().cursor, beat: Number.MAX_SAFE_INTEGER } });
+    clip.copy();
+    setState({ anchor: null });
+    cmd.setCursor({ bar: 2, beat: 0 });
+    clip.paste(false);
+    expect(getState().song.masterBars.map((m) => m.section)).toEqual(['Chorus', undefined, 'Bridge', undefined]);
+    expect(at()).toEqual({ bar: 3, beat: 0 });
+    clip.paste(true);
+    expect(getState().song.masterBars.map((m) => m.section)).toEqual(['Chorus', undefined, 'Bridge', undefined, undefined]);
+    expect(beats(0, 3)).toBe('4:0/3');
+    expect(at()).toEqual({ bar: 4, beat: 0 });
+    // At the end of the song: the last pasted beat.
+    cmd.setCursor({ bar: 4, beat: 0 });
+    clip.paste(false);
+    expect(at()).toEqual({ bar: 4, beat: 0 });
+    // Ctrl+D on a whole bar does not repeat its section either.
+    cmd.setCursor({ bar: 0, beat: 0 });
+    clip.duplicate();
+    expect(getState().song.masterBars[1].section).toBeUndefined();
+  });
+});
+
+describe('longer notes', () => {
+  it('grows a note up to the end of its bar, never into the next one', () => {
+    cmd.setFret(1);
+    cmd.moveBeat(1);
+    cmd.setFret(2);
+    cmd.setCursor({ bar: 0, beat: 0 });
+    cmd.durationLonger();
+    expect(beats(0, 0)).toBe('2:0/1 4:0/2');
+    // A whole note would not fit with the quarter after it: the longest that does.
+    cmd.durationLonger();
+    expect(beats(0, 0)).toBe('2.:0/1 4:0/2');
+    expect(getState().status).toBe('As long as fits in the bar');
+    // The bar is full: nothing changes, and the next bar stays empty.
+    cmd.durationLonger();
+    expect(beats(0, 0)).toBe('2.:0/1 4:0/2');
+    expect(getState().status).toBe('No room in the bar for a longer note');
+    expect(beats(0, 1)).toBe('');
+  });
+
+  it('picks the next longer value that fits, keeping tuplets', () => {
+    const q = 960;
+    expect(longerWithin({ duration: 4 }, 2 * q)).toEqual({ duration: 2, dots: undefined });
+    expect(longerWithin({ duration: 4, dots: 1 }, 3 * q)).toEqual({ duration: 2, dots: 1 });
+    expect(longerWithin({ duration: 4, dots: 1 }, 2 * q)).toEqual({ duration: 2, dots: undefined });
+    expect(longerWithin({ duration: 4 }, 1.5 * q)).toEqual({ duration: 4, dots: 1 });
+    expect(longerWithin({ duration: 4 }, q)).toBeNull();
+    expect(longerWithin({ duration: 8, tuplet: [3, 2] }, 2 * q)).toEqual({ duration: 4, dots: undefined });
+  });
+});
+
+describe('rests over a selection', () => {
+  it('R turns every selected bar into one bar-long rest', () => {
+    cmd.updateMasterBars('ts', { num: 3, den: 4 }, 2, 2);
+    for (const bar of [0, 2]) {
+      cmd.setCursor({ bar, beat: 0, string: 1 });
+      cmd.setFret(3);
+      cmd.moveBeat(1);
+      cmd.setFret(5);
+    }
+    // Bars 1–3 (bar 2 is empty), whole bars.
+    cmd.setCursor({ bar: 0, beat: 0 });
+    setState({ anchor: { ...getState().cursor }, cursor: { ...getState().cursor, bar: 2, beat: Number.MAX_SAFE_INTEGER } });
+    // R asks first: four notes in two bars would be replaced.
+    expect(cmd.notesUnderRests()).toEqual({ notes: 4, bars: 2 });
+    cmd.toggleRest();
+    expect([0, 1, 2].map((b) => beats(0, b))).toEqual(['1:r', '1:r', '2.:r']);
+    // Only rests now: R again would not ask.
+    expect(cmd.notesUnderRests()).toEqual({ notes: 0, bars: 0 });
+    expect(beats(0, 3)).toBe('');
+    // The selection stays, so Ctrl+C or another command can follow.
+    expect(getState().anchor).not.toBeNull();
+  });
+
+  it('only rests the selected beats of a bar that is partly selected', () => {
+    for (const fret of [1, 2, 3]) {
+      cmd.setFret(fret);
+      cmd.moveBeat(1);
+    }
+    cmd.setCursor({ bar: 0, beat: 1 });
+    setState({ anchor: { ...getState().cursor }, cursor: { ...getState().cursor, beat: 2 } });
+    expect(cmd.notesUnderRests()).toEqual({ notes: 2, bars: 1 });
+    cmd.toggleRest();
+    expect(beats(0, 0)).toBe('4:0/1 4:r 4:r');
+    // Without a selection there is nothing to ask.
+    setState({ anchor: null });
+    expect(cmd.notesUnderRests().notes).toBe(0);
+  });
+
+  it('Shift+R fills every selected bar', () => {
+    cmd.setFret(1);
+    cmd.setCursor({ bar: 1, beat: 0 });
+    cmd.setFret(2);
+    cmd.setCursor({ bar: 0, beat: 0 });
+    setState({ anchor: { ...getState().cursor }, cursor: { ...getState().cursor, bar: 1, beat: Number.MAX_SAFE_INTEGER } });
+    cmd.fillBarWithRests();
+    expect([0, 1].map((b) => beats(0, b))).toEqual(['4:0/1 2.:r', '4:0/2 2.:r']);
+  });
+});
+
+describe('picked notes', () => {
+  /** A chord on strings 1–3 in bars 1 and 2 (the second one copied, not yet tied). */
+  const chords = () => {
+    for (const bar of [0, 1])
+      for (const [string, fret] of [[1, 2], [2, 2], [3, 1]]) {
+        cmd.setCursor({ bar, beat: 0, string });
+        cmd.setFret(fret);
+      }
+  };
+  const notes = (bar: number) => getState().song.tracks[0].bars[bar].voices[0].beats[0].notes;
+  const at = (bar: number, string: number) => ({ track: 0, bar, voice: 0, beat: 0, string });
+
+  it('ties a whole chord: click one note, Ctrl+click the others', () => {
+    chords();
+    cmd.setCursor(at(1, 1));
+    cmd.togglePickedNote(at(1, 2));
+    cmd.togglePickedNote(at(1, 3));
+    // The note under the cursor came along with the first Ctrl+click.
+    expect(getState().picked.map((p) => p.string)).toEqual([1, 2, 3]);
+    cmd.toggleNoteFlag('tie');
+    expect(notes(1).every((n) => n.tie)).toBe(true);
+    expect(notes(0).some((n) => n.tie)).toBe(false);
+    // Still picked: let ring comes off the same notes only.
+    cmd.toggleNoteFlag('letRing');
+    expect(notes(1).every((n) => n.letRing)).toBe(true);
+    expect(notes(0).some((n) => n.letRing)).toBe(false);
+    // Ctrl+click again takes a note out.
+    cmd.togglePickedNote(at(1, 2));
+    expect(getState().picked.map((p) => p.string)).toEqual([1, 3]);
+    // A plain click (or arrow key) clears the picked notes, like Esc.
+    cmd.setCursor({ bar: 2 });
+    expect(getState().picked).toEqual([]);
+  });
+
+  it('picks the notes in a dragged rectangle; beat effects, delete and transpose use them', () => {
+    chords();
+    cmd.pickNotesBetween(at(0, 1), at(1, 2), []);
+    expect(getState().picked.map((p) => `${p.bar}/${p.string}`)).toEqual(['0/1', '0/2', '1/1', '1/2']);
+    cmd.toggleFadeIn();
+    expect([0, 1].map((b) => getState().song.tracks[0].bars[b].voices[0].beats[0].fadeIn)).toEqual([true, true]);
+    cmd.transpose(2);
+    expect(notes(0).map((n) => n.fret)).toEqual([4, 4, 1]);
+    cmd.deleteNotes();
+    expect(notes(0).map((n) => n.string)).toEqual([3]);
+    expect(notes(1).map((n) => n.string)).toEqual([3]);
+    expect(getState().picked).toEqual([]);
+  });
+
+  it('only moves the cursor on Ctrl+click where there is no note', () => {
+    chords();
+    cmd.togglePickedNote(at(0, 5));
+    expect(getState().picked).toEqual([]);
+    expect(getState().cursor).toMatchObject({ bar: 0, string: 5 });
   });
 });
 

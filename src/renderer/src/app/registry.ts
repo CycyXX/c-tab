@@ -118,7 +118,17 @@ export const COMMANDS: Record<string, CommandDef> = {
   'note.dot': { label: 'Dotted', group: 'Notes', run: cmd.toggleDot },
   'note.triplet': { label: 'Triplet', group: 'Notes', run: cmd.toggleTriplet },
   'note.tuplet': { label: 'Tuplet…', group: 'Notes', run: open({ type: 'tuplet' }) },
-  'note.rest': { label: 'Rest', group: 'Notes', run: cmd.toggleRest },
+  'note.rest': {
+    label: 'Rest',
+    group: 'Notes',
+    run: () => {
+      // Over a selection, R replaces whole bars: ask before notes are lost (rests are not).
+      const { notes, bars } = cmd.notesUnderRests();
+      const what = `${notes} note${notes > 1 ? 's' : ''}${bars > 1 ? ` in ${bars} bars` : ''}`;
+      if (notes && !window.confirm(`Replace ${what} with rests?`)) return;
+      cmd.toggleRest();
+    },
+  },
   'note.fillRests': { label: 'Fill bar with rests', group: 'Notes', run: cmd.fillBarWithRests },
   'note.stringUp': { label: 'Move note to higher string', group: 'Notes', run: () => cmd.moveNoteString(-1) },
   'note.stringDown': { label: 'Move note to lower string', group: 'Notes', run: () => cmd.moveNoteString(1) },
@@ -129,6 +139,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'note.graceOnBeat': { label: 'Grace note on the beat / before the beat', group: 'Effects', run: cmd.toggleGraceOnBeat },
   'note.hammer': { label: 'Hammer-on / pull-off', group: 'Effects', run: () => cmd.toggleNoteFlag('hammer') },
   'note.slide': { label: 'Slide (press again to cycle type)', group: 'Effects', run: cmd.cycleSlide },
+  'note.slideIn': { label: 'Slide in from below (press again: from above, then none)', group: 'Effects', run: cmd.cycleSlideIn },
   'note.bend': { label: 'Bend…', group: 'Effects', run: open({ type: 'bend' }) },
   'note.vibrato': { label: 'Vibrato', group: 'Effects', run: cmd.toggleVibrato },
   'note.wideVibrato': { label: 'Wide vibrato', group: 'Effects', run: cmd.toggleWideVibrato },
@@ -153,6 +164,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'beat.whammy': { label: 'Whammy bar…', group: 'Effects', run: open({ type: 'whammy' }) },
   'beat.crescendo': { label: 'Crescendo', group: 'Effects', run: () => cmd.toggleHairpin('cresc') },
   'beat.decrescendo': { label: 'Decrescendo', group: 'Effects', run: () => cmd.toggleHairpin('dim') },
+  'beat.swell': { label: 'Volume swell (fade in)', group: 'Effects', run: cmd.toggleFadeIn },
   'beat.rasgueado': { label: 'Rasgueado…', group: 'Effects', run: open({ type: 'rasgueado' }) },
   'note.fingering': { label: 'Fingering…', group: 'Effects', run: open({ type: 'fingering' }) },
   'beat.tremolo': { label: 'Tremolo picking', group: 'Effects', run: () => cmd.toggleTremolo(16) },

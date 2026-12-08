@@ -59,6 +59,27 @@ export function longer(d: DurationValue): DurationValue {
   return DURATIONS[Math.max(0, i - 1)];
 }
 
+/**
+ * A longer value for a beat that must stay within `room` ticks (the bar's length less the
+ * other beats): one step longer if that fits, otherwise the longest plain or dotted value that
+ * still does. Null when nothing longer fits. A tuplet stays a tuplet.
+ */
+export function longerWithin(
+  beat: Pick<Beat, 'duration' | 'dots' | 'tuplet'>,
+  room: number,
+): { duration: DurationValue; dots: Beat['dots'] } | null {
+  const now = beatTicks(beat);
+  const step = longer(beat.duration);
+  if (step !== beat.duration && beatTicks({ ...beat, duration: step }) <= room + TICK_EPS) return { duration: step, dots: beat.dots };
+  let best: { duration: DurationValue; dots: Beat['dots']; ticks: number } | null = null;
+  for (const duration of DURATIONS)
+    for (const dots of [0, 1] as const) {
+      const ticks = beatTicks({ duration, dots, tuplet: beat.tuplet });
+      if (ticks > now + TICK_EPS && ticks <= room + TICK_EPS && (!best || ticks > best.ticks)) best = { duration, dots: dots || undefined, ticks };
+    }
+  return best && { duration: best.duration, dots: best.dots };
+}
+
 export function shorter(d: DurationValue): DurationValue {
   const i = DURATIONS.indexOf(d);
   return DURATIONS[Math.min(DURATIONS.length - 1, i + 1)];

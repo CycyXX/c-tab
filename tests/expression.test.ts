@@ -10,6 +10,8 @@ import { importScoreBytes } from '../src/renderer/src/engine/fromAlphaTab';
 import { exportGuitarPro } from '../src/renderer/src/io/gpExport';
 import { parseSong, serializeSong } from '../src/renderer/src/io/ctabFile';
 import { barTimeline } from '../src/renderer/src/engine/referenceSync';
+import { slideInTicks } from '../src/renderer/src/engine/slideIn';
+import { accentMetronome, HIGH, metronomeChannel, SOFT } from '../src/renderer/src/engine/metronomeAccent';
 import type { Beat, Song } from '../src/renderer/src/model/types';
 
 const q = (fret: number, extra: Partial<Beat> = {}): Beat => ({ duration: 4, notes: [{ string: 0, fret }], ...extra });
@@ -202,5 +204,160 @@ describe('whammy bar, rasgueado and fingering', () => {
     expect(beat.notes[0]).toMatchObject({ leftFinger: 3, rightFinger: 'a' });
     cmd.setLeftFinger(undefined);
     expect(getState().song.tracks[0].bars[0].voices[0].beats[0].notes[0].leftFinger).toBeUndefined();
+  });
+});
+
+describe('volume swell', () => {
+  it('fades the beat in from silence, and comes off again', () => {
+    cmd.setFret(5);
+    cmd.toggleFadeIn();
+    const song = getState().song;
+    expect(song.tracks[0].bars[0].voices[0].beats[0].fadeIn).toBe(true);
+    const { score } = toAlphaTab(song, new Settings());
+    expect(score.tracks[0].staves[0].bars[0].voices[0].beats[0].fade).toBe(model.FadeType.FadeIn);
+    // Playback: the expression controller (11) rises from 0.
+    const file = new midi.MidiFile();
+    new midi.MidiFileGenerator(score, new Settings(), new midi.AlphaSynthMidiFileHandler(file)).generate();
+    const expr = file.events
+      .filter((e) => e.type === midi.MidiEventType.ControlChange && (e as midi.ControlChangeEvent).controller === 11)
+      .map((e) => (e as midi.ControlChangeEvent).value);
+    expect(Math.min(...expr)).toBe(0);
+    cmd.toggleFadeIn();
+    expect(getState().song.tracks[0].bars[0].voices[0].beats[0].fadeIn).toBeUndefined();
+  });
+
+  it('swells a chord tied into the next bar once, over both bars', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 3);
+    const chord = (tie: boolean): Beat => ({
+      duration: 1,
+      fadeIn: true, // copied with the chord: it must not start the swell again
+      notes: [
+        { string: 3, fret: 2, ...(tie ? { tie: true } : {}) },
+        { string: 4, fret: 2, ...(tie ? { tie: true } : {}) },
+      ],
+    });
+    song.tracks[0].bars[0].voices[0].beats = [chord(false)];
+    song.tracks[0].bars[1].voices[0].beats = [chord(true)];
+    song.tracks[0].bars[2].voices[0].beats = [q(0, { fadeIn: true }), q(2, { fadeIn: true })];
+    const { score } = toAlphaTab(song, new Settings());
+    const beat = (bar: number, i = 0) => score.tracks[0].staves[0].bars[bar].voices[0].beats[i];
+    expect(beat(0).fade).toBe(model.FadeType.FadeIn);
+    expect(beat(1).fade).toBe(model.FadeType.None);
+    // Separate notes each swell on their own.
+    expect(beat(2, 1).fade).toBe(model.FadeType.FadeIn);
+
+    const file = new midi.MidiFile();
+    new midi.MidiFileGenerator(score, new Settings(), new midi.AlphaSynthMidiFileHandler(file)).generate();
+    const bar = 4 * 960;
+    const expr = file.events
+      .filter((e) => e.type === midi.MidiEventType.ControlChange && (e as midi.ControlChangeEvent).controller === 11)
+      .map((e) => ({ tick: e.tick, value: (e as midi.ControlChangeEvent).value }));
+    // After the track's starting level, one rise from silence, reaching full volume in the
+    // second bar, never falling back.
+    const all = expr.filter((e) => e.tick < 2 * bar);
+    const held = all.slice(all.findIndex((e) => e.value === 0));
+    expect(held[0].tick).toBe(0);
+    // (Each event is sent on both of the track's channels.)
+    const zeros = (list: { tick: number; value: number }[]) => new Set(list.filter((e) => e.value === 0).map((e) => e.tick)).size;
+    expect(zeros(held)).toBe(1);
+    expect(held.every((e, i) => i === 0 || e.value >= held[i - 1].value)).toBe(true);
+    expect(held.find((e) => e.value === 127)!.tick).toBeGreaterThan(bar);
+    // The quarter notes in bar 3 start from silence each.
+    expect(zeros(expr.filter((e) => e.tick >= 2 * bar))).toBe(2);
+  });
+
+  it('has a key, and keeps through Guitar Pro and the file', () => {
+    expect(findBinding('Shift+W')?.command).toBe('beat.swell');
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 1);
+    song.tracks[0].bars[0].voices[0].beats = [q(3, { fadeIn: true }), q(5)];
+    const back = importScoreBytes(exportGuitarPro(song), new Settings()).tracks[0].bars[0].voices[0].beats;
+    expect(back[0].fadeIn).toBe(true);
+    expect(back[1].fadeIn).toBeUndefined();
+    expect(parseSong(serializeSong(song)).tracks[0].bars[0].voices[0].beats[0].fadeIn).toBe(true);
+    (song.tracks[0].bars[0].voices[0].beats[1] as unknown as Record<string, unknown>).fadeIn = 'yes';
+    expect(parseSong(serializeSong(song)).tracks[0].bars[0].voices[0].beats[1].fadeIn).toBeUndefined();
+  });
+});
+
+describe('slide in', () => {
+  it('cycles from below, from above and off with I, also on picked notes', () => {
+    expect(findBinding('I')?.command).toBe('note.slideIn');
+    cmd.setFret(5);
+    const note = () => getState().song.tracks[0].bars[0].voices[0].beats[0].notes[0];
+    cmd.cycleSlideIn();
+    expect(note().slideIn).toBe('below');
+    const { score } = toAlphaTab(getState().song, new Settings());
+    expect(score.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].slideInType).toBe(model.SlideInType.IntoFromBelow);
+    cmd.cycleSlideIn();
+    expect(note().slideIn).toBe('above');
+    cmd.cycleSlideIn();
+    expect(note().slideIn).toBeUndefined();
+
+    // A whole chord at once.
+    cmd.setCursor({ string: 1 });
+    cmd.setFret(5);
+    cmd.togglePickedNote({ ...getState().cursor, string: 0 });
+    cmd.cycleSlideIn();
+    expect(getState().song.tracks[0].bars[0].voices[0].beats[0].notes.map((n) => n.slideIn)).toEqual(['below', 'below']);
+    // Kept in the file and through Guitar Pro.
+    const song = getState().song;
+    expect(parseSong(serializeSong(song)).tracks[0].bars[0].voices[0].beats[0].notes[0].slideIn).toBe('below');
+    expect(importScoreBytes(exportGuitarPro(song), new Settings()).tracks[0].bars[0].voices[0].beats[0].notes[1].slideIn).toBe('below');
+  });
+});
+
+describe('slide in playback', () => {
+  it('starts just before the beat below the note and lands on it on the beat', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 1);
+    // A quarter, then a half note slid into from below on beat 2, then a quarter.
+    song.tracks[0].bars[0].voices[0].beats = [q(3), { duration: 2, notes: [{ string: 0, fret: 5, slideIn: 'below' }] }, q(7)];
+    const { score } = toAlphaTab(song, new Settings());
+    const file = new midi.MidiFile();
+    new midi.MidiFileGenerator(score, new Settings(), new midi.AlphaSynthMidiFileHandler(file)).generate();
+    const key = score.tracks[0].staves[0].bars[0].voices[0].beats[1].notes[0].realValue;
+    const on = file.events.filter((e) => e.type === midi.MidiEventType.NoteOn && (e as midi.NoteOnEvent).noteKey === key);
+    const lead = slideInTicks(120);
+    expect(lead).toBeGreaterThan(100);
+    expect(lead).toBeLessThanOrEqual(240);
+    // The note starts before its beat (960)…
+    expect(on.map((e) => e.tick)).toEqual([960 - lead]);
+    // …below its pitch, and the pitch reaches it on the beat and stays there.
+    const bends = file.events
+      .filter((e) => e.type === midi.MidiEventType.PerNotePitchBend && (e as midi.NoteBendEvent).noteKey === key)
+      .map((e) => ({ tick: e.tick, value: (e as midi.NoteBendEvent).value }));
+    const start = bends.filter((b) => b.tick === 960 - lead).map((b) => b.value);
+    const centre = bends[bends.length - 1].value;
+    expect(Math.min(...start)).toBeLessThan(centre);
+    expect(bends.filter((b) => b.tick >= 960).every((b) => b.value === centre)).toBe(true);
+    expect(bends[bends.length - 1].tick).toBe(960);
+  });
+});
+
+describe('metronome accent', () => {
+  it('makes the first beat of every bar louder and higher, also after a change of time', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 3);
+    song.masterBars[2] = { ...song.masterBars[2], num: 3, den: 4 };
+    song.tracks[0].bars[0].voices[0].beats = [q(3)];
+    const { score } = toAlphaTab(song, new Settings());
+    const file = new midi.MidiFile();
+    new midi.MidiFileGenerator(score, new Settings(), new midi.AlphaSynthMidiFileHandler(file)).generate();
+    const channel = metronomeChannel(file);
+    expect(accentMetronome(file)).toBe(3);
+    // Adding only volume and pitch messages leaves the metronome on its channel.
+    expect(metronomeChannel(file)).toBe(channel);
+    const on = (type: number) => file.events.filter((e) => e.type === type && (e as midi.ControlChangeEvent).channel === channel);
+    const volume = on(midi.MidiEventType.ControlChange).map((e) => [e.tick, (e as midi.ControlChangeEvent).value]);
+    expect(volume.filter(([, v]) => v === 127).map(([t]) => t)).toEqual([0, 3840, 7680]);
+    const high = on(midi.MidiEventType.PitchBend).filter((e) => (e as midi.PitchBendEvent).value === HIGH).map((e) => e.tick);
+    expect(high).toEqual([0, 3840, 7680]);
+    // Each first-beat click comes after its accent, and the other beats are softer.
+    const events = file.events;
+    for (const tick of [0, 3840, 7680]) {
+      const click = events.findIndex((e) => e.type === midi.MidiEventType.AlphaTabMetronome && e.tick === tick);
+      const loud = events.findIndex((e) => e.type === midi.MidiEventType.ControlChange && e.tick === tick && (e as midi.ControlChangeEvent).value === 127);
+      expect(loud).toBeLessThan(click);
+    }
+    expect(volume.find(([t]) => t === 480)).toEqual([480, SOFT]);
+    expect(events.every((e, i, all) => i === 0 || all[i - 1].tick <= e.tick)).toBe(true);
   });
 });

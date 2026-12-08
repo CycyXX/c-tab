@@ -23,8 +23,8 @@ The first `npm run dev`, `build` or `dist` downloads the built-in SoundFont (Mus
 2. Double-click a track (or press F7) to set its strings, tuning (presets or any pitch per string), capo, sound and staff view. When you change the tuning of a track that already has notes, you choose whether to keep the pitches (notes are re-fretted) or keep the frets.
 3. Press F5 to set the title, artist, tempo and other song details.
 4. Move with the arrow keys and type fret numbers. Two digits typed quickly make one fret (1, 2 → 12). Choose the duration first with Ctrl+1…7 or + / −.
-5. A new note or rest that is longer than the space left in the bar is shortened to the longest length that fits (a whole note after a quarter in 4/4 becomes a dotted half); the length you picked stays for the next bar. If a bar is too short or too long, it is marked and the status bar warns you. When you make a note longer or insert one, the notes after it move on into the next bar, tied across the barline where needed.
-6. Press F6 for bar properties: time signature, key, tempo change, repeats and their count, alternate endings, section name and triplet feel. Time and key changes carry forward until the next change.
+5. A new note or rest that is longer than the space left in the bar is shortened to the longest length that fits (a whole note after a quarter in 4/4 becomes a dotted half); the length you picked stays for the next bar. If a bar is too short or too long, it is marked and the status bar warns you. Making a note longer with **+** stops at the end of its bar: it takes the next longer value if that fits, otherwise the longest one that does, and the notes after it stay in the bar. When you insert a note (Insert, also in the Edit menu) or pick a longer length with Ctrl+1–7, the notes after it move on into the next bar, tied across the barline where needed.
+6. Press F6, or double-click a bar (in the notation or the tab), for bar properties: time signature, key, tempo change, repeats and their count, alternate endings, section name and triplet feel. Time and key changes carry forward until the next change.
 7. Press **Enter** to start a new line at the bar under the cursor, and Enter again to remove it. Lines without a break of yours are filled automatically. Breaks are saved with the song and used for print and PDF. Copied bars bring their breaks along, except on the first pasted bar.
 
 ### Chords
@@ -44,17 +44,21 @@ Every command is also in the menus, the effect palette (its buttons light up for
 - With **tab only**, the rhythm is shown under the tab (stems, beams and flags), so the length of each beat can be read.
 - The panels, the layout, the pages option, the notation size and the zoom are kept for the next time you open C-Tab.
 
+### Picking notes
+**Ctrl+click** a note in the tab to pick it; Ctrl+click more notes to add them, or a picked one to take it out. The note under the cursor is picked along with the first Ctrl+click. **Ctrl+drag** picks every note in a rectangle (strings and beats). Note commands then apply to the picked notes only: tie (tie a whole chord in one go), let ring, palm mute, accents, vibrato, harmonics, slides, bends, fingering, Delete and transposing. Beat effects (swell, strum, text…) apply to the beats they are in. A plain click, an arrow key or Esc clears them.
+
 ### Copy and paste
 Select with Shift+arrows, mouse drag or Ctrl+A. If the selection spans several tracks, whole bars are selected.
-- **Ctrl+V** overwrites at the cursor. **Ctrl+Shift+V** inserts.
+- **Ctrl+V** overwrites at the cursor. **Ctrl+Shift+V** inserts. Afterwards the cursor is at the end of the pasted part, so pressing Ctrl+V again adds the next copy after it.
+- Section markers are not copied: pasted bars bring none, and bars pasted over keep their own.
 - **Ctrl+D** repeats the selection, or the current bar if nothing is selected.
 - When you paste into a track with a different tuning or string count, the pitches are kept and the notes are re-fretted. Guitar pasted into a bass track moves an octave down, so a 7-string riff lands on the low B of a 5-string bass.
 
 ### Playback
 - **Space** plays from the start of the bar the cursor is in, or pauses. **Ctrl+Space** plays from the cursor's beat. **Ctrl+L** loops the selection, or the current bar.
 - Clicking a bar during playback moves playback to that bar.
-- Each note sounds as you enter it, together with the other notes of its chord. Turn this off with the 🔉 button or Ctrl+Shift+H.
-- **F8 / F9** change the speed (25–200 %). **C** (or Ctrl+M) turns the metronome on and off. **Ctrl+Shift+M** turns the count-in on and off.
+- Each note sounds as you enter it, together with the other notes of its chord. The metronome stays silent for these, even when it is on. Turn this off with the 🔉 button or Ctrl+Shift+H.
+- **F8 / F9** change the speed (25–200 %). **C** (or Ctrl+M) turns the metronome on and off. It sounds like claves; the first beat of each bar is louder and a little higher. **Ctrl+Shift+M** turns the count-in on and off.
 - **Trainer** (Playback > Speed Trainer) loops the selection (or the current bar) and plays each pass a little faster, for example from 60 % up to 100 % in 5 % steps.
 - **Focus** plays the track the cursor is in at full volume and the other tracks quieter, so you can hear your part in the band.
 - While playing, the bar number and a light for each beat show in the top right corner of the score.
@@ -88,11 +92,12 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Fret | 0–9 |
 | Duration whole … 64th | Ctrl+1 … Ctrl+7, or + / − |
 | Dot, triplet, tuplet… | `.`, T, Shift+T |
-| Rest, fill bar with rests | R, Shift+R |
+| Rest, fill bar with rests (with bars selected: R makes each selected bar one bar-long rest, asking first if notes would be replaced; Shift+R fills each one) | R, Shift+R |
 | Voice 1 / 2 | Alt+V |
 | Tie | Shift+L |
 | Grace note: add one before the beat (type its fret next), or press on a grace note to make it normal | Shift+G |
 | Hammer-on/pull-off, slide, bend | H, S, B (press S again: shift slide, which picks the target note, then slide out down / up) |
+| Slide into the note from below (press again: from above, then none). It sounds like a grace note: a short glide just before the beat that lands on the note on the beat | I |
 | Vibrato, wide vibrato | V, Shift+V |
 | Palm mute, let ring | P, L |
 | Dead, ghost, tap | X, G, Shift+P |
@@ -109,6 +114,7 @@ Press F1 or `?` in the app for the full list; click Change next to a command to 
 | Fermata | Shift+F |
 | Crescendo / decrescendo hairpin over the selected beats (playback gets louder or softer, to the next dynamics marking) | < / > |
 | Whammy bar: dive, dip, pre-dive, pull up | W |
+| Volume swell: the selected beats fade in from silence, like turning up the volume knob or pedal after the pick (again to remove). A chord tied on into the next beats or bars swells once, over its whole length | Shift+W |
 | Fingering of the note (fretting hand T 1 2 3 4, picking hand p i m a c) | F |
 | Rasgueado (flamenco strumming patterns, played back) | Note menu |
 | Gradual tempo change (accel. / rit.) to the next tempo change | in Bar properties (F6): "then gradually to" |

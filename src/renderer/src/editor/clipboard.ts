@@ -1,4 +1,4 @@
-import { TICK_EPS, beatTicks } from '../model/durations';
+import { TICK_EPS, beatTicks, voiceFill } from '../model/durations';
 import { placePitches } from '../model/pitch';
 import type { Bar, Beat, MasterBar, Song, Track, TrackKind } from '../model/types';
 import { deleteBeat, deleteSelection } from './commands';
@@ -54,8 +54,9 @@ export function copy(): boolean {
       const tr = song.tracks[t];
       tracks.push({ kind: tr.kind, tuning: [...tr.tuning], bars: clone(tr.bars.slice(r.start.bar, r.end.bar + 1)) });
     }
-    // A pasted bar is never a pickup (only the song's first bar can be one).
-    const masterBars = clone(song.masterBars.slice(r.start.bar, r.end.bar + 1)).map(({ pickup: _, ...mb }) => mb);
+    // A pasted bar is never a pickup (only the song's first bar can be one), and section
+    // markers stay where they are: a copied chorus is not a second "Chorus" section.
+    const masterBars = clone(song.masterBars.slice(r.start.bar, r.end.bar + 1)).map(({ pickup: _, section: __, ...mb }) => mb);
     clip = { kind: 'bars', masterBars, tracks };
     const n = r.end.bar - r.start.bar + 1;
     setState({ status: `Copied ${n} bar${n > 1 ? 's' : ''}${tracks.length > 1 ? ` in ${tracks.length} tracks` : ''}` });
@@ -144,6 +145,10 @@ function pasteBars(c0: BarsClip, insert: boolean, at?: number, firstTrack?: numb
         if (song.masterBars[start]?.lineBreak && !insert) mb.lineBreak = true;
         else delete mb.lineBreak;
       }
+      // Bars pasted over keep their own section markers; pasted bars bring none.
+      const section = insert ? undefined : song.masterBars[start + i]?.section;
+      delete mb.section;
+      if (section) mb.section = section;
       song.masterBars[start + i] = mb;
     }
     c0.tracks.forEach((src, k) => {
@@ -156,7 +161,10 @@ function pasteBars(c0: BarsClip, insert: boolean, at?: number, firstTrack?: numb
         target.bars[start + i] = bar;
       }
     });
-    return { ...c, bar: start, beat: 0 };
+    // The cursor goes to the end of the pasted bars: the bar after them, or their last beat.
+    if (start + n < song.masterBars.length) return { ...c, bar: start + n, beat: 0 };
+    const last = voiceOf(song as Song, c.track, start + n - 1, c.voice).beats.length;
+    return { ...c, bar: start + n - 1, beat: Math.max(0, last - 1) };
   });
 }
 
@@ -183,10 +191,36 @@ function pasteBeats(c0: BeatsClip, insert: boolean) {
           break;
       }
     }
+    const before = v.beats.slice(0, at).reduce((s, b) => s + beatTicks(b), 0);
     v.beats.splice(at, 0, ...beats);
     reflowVoice(song as Song, c.track, c.voice, c.bar);
-    return c;
+    // The cursor goes to the end of the pasted beats, ready to paste or type what follows.
+    const pasted = beats.reduce((s, b) => s + beatTicks(b), 0);
+    return { ...c, ...positionAfter(song as Song, c.track, c.voice, c.bar, before + pasted) };
   });
+}
+
+/**
+ * Where the cursor goes after `ticks` of music in a voice, counted from the start of `bar`:
+ * the beat that starts there, the free place at the end of a bar that is not full, or the
+ * first beat of the next bar. At the end of the song, the last beat.
+ */
+export function positionAfter(song: Song, track: number, voice: number, bar: number, ticks: number): { bar: number; beat: number } {
+  let rest = ticks;
+  for (let b = bar; b < song.masterBars.length; b++) {
+    const v = voiceOf(song, track, b, voice);
+    for (let i = 0; i < v.beats.length; i++) {
+      if (rest <= TICK_EPS) return { bar: b, beat: i };
+      rest -= beatTicks(v.beats[i]);
+    }
+    if (rest <= TICK_EPS) {
+      if (v.beats.length === 0 || voiceFill(v, song.masterBars[b]) === 'under') return { bar: b, beat: v.beats.length };
+      if (b + 1 < song.masterBars.length) return { bar: b + 1, beat: 0 };
+      return { bar: b, beat: v.beats.length - 1 };
+    }
+  }
+  const lastBar = song.masterBars.length - 1;
+  return { bar: lastBar, beat: Math.max(0, voiceOf(song, track, lastBar, voice).beats.length - 1) };
 }
 
 /** Ctrl+D: repeats the selection right after itself. */
