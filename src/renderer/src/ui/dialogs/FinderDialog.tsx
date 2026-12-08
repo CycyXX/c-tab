@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { setChord } from '../../editor/commands';
 import { getState, setState } from '../../editor/store';
 import { forEachBeatInRange, selectionRange } from '../../editor/selection';
-import { QUALITIES, chordName, findVoicings, identifyChord, shapeText } from '../../model/chords';
+import { QUALITIES, chordName, findVoicings, identifyChord, parseChordName, shapeText } from '../../model/chords';
 import { NOTE_NAMES, SCALES, findScales, scaleLabel, scaleNotes, type ScaleChoice } from '../../model/scales';
 import type { Beat, ChordShape, Track } from '../../model/types';
 import { ChordDiagram } from '../ChordDiagram';
@@ -32,17 +32,19 @@ export function FinderDialog({ tab: initialTab }: { tab: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
 
   // ---- chords
-  const [root, setRoot] = useState(9);
-  const [quality, setQuality] = useState('m');
-  const [picked, setPicked] = useState<ChordShape | null>(null);
-  const q = QUALITIES.find((x) => x.suffix === quality) ?? QUALITIES[0];
-  const name = chordName({ root, quality: q });
-  const voicings = useMemo(() => (drums ? [] : findVoicings(track.tuning, track.capo, { root, quality: q }, 24)), [drums, track, root, q]);
   const cursorBeat = track.bars[st.cursor.bar].voices[st.cursor.voice]?.beats[st.cursor.beat];
   const cursorChord = useMemo(
     () => (cursorBeat && !drums ? identifyChord(cursorBeat.notes.filter((n) => !n.dead).map((n) => track.tuning[n.string] + track.capo + n.fret)) : null),
     [cursorBeat, drums, track],
   );
+  // Starts on the chord at the cursor: its name, or the chord its notes make (A minor otherwise).
+  const [start] = useState(() => (cursorBeat?.chord && parseChordName(cursorBeat.chord)) || (cursorChord && parseChordName(cursorChord)) || null);
+  const [root, setRoot] = useState(start?.root ?? 9);
+  const [quality, setQuality] = useState(start?.quality.suffix ?? 'm');
+  const [picked, setPicked] = useState<ChordShape | null>(null);
+  const q = QUALITIES.find((x) => x.suffix === quality) ?? QUALITIES[0];
+  const name = chordName({ root, quality: q });
+  const voicings = useMemo(() => (drums ? [] : findVoicings(track.tuning, track.capo, { root, quality: q }, 24)), [drums, track, root, q]);
 
   // ---- scales
   const current = st.view.scale;

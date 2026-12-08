@@ -130,6 +130,9 @@ export function paste(insert: boolean) {
   } else pasteBeats(c0, insert);
 }
 
+/** Bar properties that belong to the place in the song, not to the music: pasting over a bar keeps them. */
+const KEPT_ON_PASTE = ['repeatStart', 'repeatEnd', 'endings', 'directions', 'tempo', 'tempoRamp', 'doubleBar'] as const;
+
 function pasteBars(c0: BarsClip, insert: boolean, at?: number, firstTrack?: number) {
   const n = c0.masterBars.length;
   edit(insert ? 'Paste insert bars' : 'Paste bars', (song, c) => {
@@ -146,9 +149,14 @@ function pasteBars(c0: BarsClip, insert: boolean, at?: number, firstTrack?: numb
         else delete mb.lineBreak;
       }
       // Bars pasted over keep their own section markers; pasted bars bring none.
-      const section = insert ? undefined : song.masterBars[start + i]?.section;
+      const old = insert ? undefined : song.masterBars[start + i];
       delete mb.section;
-      if (section) mb.section = section;
+      if (old?.section) mb.section = old.section;
+      // Bars pasted over also keep the song's structure: their repeat signs, alternate endings,
+      // jumps, tempo changes and double bars. Only the music (time, key, feel) is replaced.
+      const kept = mb as unknown as Record<string, unknown>;
+      if (old) for (const k of KEPT_ON_PASTE) kept[k] = Array.isArray(old[k]) ? [...(old[k] as unknown[])] : old[k];
+      for (const k of KEPT_ON_PASTE) if (kept[k] === undefined) delete kept[k];
       song.masterBars[start + i] = mb;
     }
     c0.tracks.forEach((src, k) => {

@@ -17,6 +17,7 @@ import { chordName, findVoicings, identifyChord, parseChordName, shapeText } fro
 import { applyTaps, barTimeline, recordingAt, syncAnchors } from '../src/renderer/src/engine/referenceSync';
 import { toAlphaTab } from '../src/renderer/src/engine/toAlphaTab';
 import { fromAlphaTab, importScoreBytes } from '../src/renderer/src/engine/fromAlphaTab';
+import type { Song } from '../src/renderer/src/model/types';
 
 const beats = (t = 0, bar = 0) =>
   getState()
@@ -233,6 +234,30 @@ describe('clipboard', () => {
     cmd.setCursor({ bar: 0, beat: 0 });
     clip.duplicate();
     expect(getState().song.masterBars[1].section).toBeUndefined();
+  });
+
+  it('keeps the repeats, endings, jumps and tempo changes of the bars pasted over', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 5);
+    Object.assign(song.masterBars[0], { tempo: 140, repeatStart: true, repeatEnd: 3, endings: [1], doubleBar: true });
+    Object.assign(song.masterBars[2], { endings: [1], repeatEnd: 2, directions: ['fine'] });
+    Object.assign(song.masterBars[3], { tempo: 80, tempoRamp: true, num: 3 });
+    loadDocument(song, null);
+    cmd.setFret(3);
+    setState({ anchor: { ...getState().cursor, beat: 0 }, cursor: { ...getState().cursor, beat: Number.MAX_SAFE_INTEGER } });
+    clip.copy();
+    setState({ anchor: null });
+    cmd.setCursor({ bar: 2, beat: 0 });
+    clip.paste(false);
+    clip.paste(false);
+    const mbs = getState().song.masterBars;
+    expect(mbs[2]).toEqual({ num: 4, den: 4, key: 0, endings: [1], repeatEnd: 2, directions: ['fine'] });
+    // The time signature comes with the music; the tempo change stays.
+    expect(mbs[3]).toEqual({ num: 4, den: 4, key: 0, tempo: 80, tempoRamp: true });
+    expect(beats(0, 3)).toBe('4:0/3');
+    // Inserted bars still bring them.
+    cmd.setCursor({ bar: 4, beat: 0 });
+    clip.paste(true);
+    expect(getState().song.masterBars[4]).toMatchObject({ tempo: 140, repeatStart: true, repeatEnd: 3 });
   });
 });
 
@@ -762,6 +787,33 @@ describe('export (B5)', () => {
     expect(back.tracks[0].tuning).toEqual(getState().song.tracks[0].tuning);
     const n = back.tracks[0].bars[0].voices[0].beats[0].notes[0];
     expect([n.fret, n.palmMute]).toEqual([5, true]);
+  });
+
+  it('exports drums as the same drums, not the drum at that position of the kit', () => {
+    const song = newSong([{ kind: 'drums' }], 1);
+    const lane = (id: number) => song.tracks[0].tuning.indexOf(id);
+    song.tracks[0].bars[0].voices[0].beats = [
+      { duration: 4, notes: [{ string: lane(42), fret: 0 }, { string: lane(36), fret: 0 }] },
+      { duration: 4, notes: [{ string: lane(38), fret: 0 }, { string: lane(46), fret: 0 }] },
+      { duration: 4, notes: [{ string: lane(49), fret: 0 }, { string: lane(51), fret: 0 }] },
+      { duration: 4, notes: [{ string: lane(43), fret: 0 }, { string: lane(37), fret: 0 }] },
+    ];
+    const ids = (s: Song) => s.tracks[0].bars[0].voices[0].beats.map((b) => b.notes.map((x) => s.tracks[0].tuning[x.string]).sort());
+    const back = importScoreBytes(exportGuitarPro(song), new Settings());
+    expect(ids(back)).toEqual(ids(song));
+  });
+
+  it('keeps a gradual tempo change that starts at the tempo already playing', () => {
+    const song = newSong([{ kind: 'guitar', strings: 6 }], 3);
+    song.tempo = 96;
+    Object.assign(song.masterBars[1], { tempo: 96, tempoRamp: true });
+    song.masterBars[2].tempo = 72;
+    const back = importScoreBytes(exportGuitarPro(song), new Settings());
+    expect(back.masterBars.map((m) => [m.tempo, m.tempoRamp])).toEqual([
+      [undefined, undefined],
+      [96, true],
+      [72, undefined],
+    ]);
   });
 
   it('writes text tab with time-based spacing, techniques and a header', () => {

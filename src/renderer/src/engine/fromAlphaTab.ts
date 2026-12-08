@@ -81,12 +81,15 @@ export function fromAlphaTab(score: model.Score, warnings: string[] = []): Song 
     const ksType = firstBar ? firstBar.keySignatureType : m.keySignatureType;
     if (ksType === model.KeySignatureType.Minor) mb.minor = true;
     const t = m.tempoAutomations[0]?.value;
-    if (i > 0 && t && Math.round(t) !== lastTempo) {
+    const linear = !!m.tempoAutomations[0]?.isLinear;
+    // A gradual tempo change (rit. / accel.) usually starts at the tempo already playing: its
+    // bar keeps the tempo, which is where C-Tab starts the ramp.
+    if (i > 0 && t && (Math.round(t) !== lastTempo || linear)) {
       mb.tempo = Math.round(t);
       lastTempo = mb.tempo;
     }
     // A gradual tempo change starts at a visible tempo marked linear.
-    if (m.tempoAutomations[0]?.isLinear && (i === 0 || mb.tempo)) mb.tempoRamp = true;
+    if (linear && (i === 0 || mb.tempo)) mb.tempoRamp = true;
     if (m.isRepeatStart) mb.repeatStart = true;
     if (m.repeatCount > 1) mb.repeatEnd = m.repeatCount;
     if (m.alternateEndings) {

@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, Menu, session } from 'electron';
 import { promises as fs, existsSync, readFileSync, rmSync } from 'node:fs';
-import { basename, dirname, join, normalize, extname, sep } from 'node:path';
+import { basename, dirname, join, normalize, extname, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import type { FileKind, OpenedFile, PdfOptions, SaveRequest } from '../shared/ipc';
 import { buildMenu } from './menu';
@@ -300,11 +300,14 @@ function registerIpc() {
 
 const OPENABLE = new Set(['.ctab', '.gp', '.gpx', '.gp5', '.gp4', '.gp3', '.gtp']);
 
-function fileArg(argv: string[]): string | null {
+/** The song named on a command line; a relative path counts from the folder C-Tab was started in. */
+function fileArg(argv: string[], cwd = process.cwd()): string | null {
   for (const a of argv.slice(1)) {
-    if (!a.startsWith('-') && OPENABLE.has(extname(a).toLowerCase()) && existsSync(a)) {
-      paths.approve(a);
-      return a;
+    if (a.startsWith('-') || !OPENABLE.has(extname(a).toLowerCase())) continue;
+    const path = resolve(cwd, a);
+    if (existsSync(path)) {
+      paths.approve(path);
+      return path;
     }
   }
   return null;
@@ -337,8 +340,8 @@ const CSP = [
 let pendingFile: string | null = null;
 
 function start() {
-  app.on('second-instance', (_e, argv) => {
-    const f = fileArg(argv);
+  app.on('second-instance', (_e, argv, workingDirectory) => {
+    const f = fileArg(argv, workingDirectory);
     if (!win) {
       if (f) pendingFile = f;
       return;

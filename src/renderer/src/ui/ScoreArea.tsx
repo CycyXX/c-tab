@@ -88,6 +88,9 @@ export function ScoreArea() {
     /** Track volumes the current MIDI was generated with (its channel volume events). */
     let midiVolumes: number[] = [];
     const render = (s: EditorState) => {
+      // A new layout (all tracks, staff view, notation size…) moves the bars: once it is drawn,
+      // bring the cursor back into view if it is no longer there.
+      followCursor = true;
       midiVolumes = s.song.tracks.map((t) => t.volume);
       view.render({ song: s.song, view: s.view, tracks: visibleTracks(s) });
     };
