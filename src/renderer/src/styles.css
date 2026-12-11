@@ -11,7 +11,7 @@
   --warn: #e0b341;
   --err: #e05b5b;
   --paper: #ffffff;
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Segoe UI', system-ui, -apple-system, 'Cantarell', 'Noto Sans', sans-serif;
   font-size: 13px;
   color: var(--text);
   background: var(--bg);
@@ -140,7 +140,7 @@ input.invalid {
   color: #161616;
 }
 .tb .glyph {
-  font-family: 'Segoe UI Symbol', 'Noto Music', serif;
+  font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Music', 'Noto Sans Symbols 2', 'DejaVu Sans', serif;
   font-size: 19px;
   position: relative;
   top: -1px;
@@ -148,7 +148,7 @@ input.invalid {
 .tb.dyn {
   font-style: italic;
   font-weight: 700;
-  font-family: Georgia, serif;
+  font-family: Georgia, 'DejaVu Serif', serif;
 }
 .speed {
   display: flex;
@@ -818,7 +818,7 @@ body:not(.playing) .at-cursors {
   color: #111;
 }
 .template.dyn {
-  font-family: Georgia, serif;
+  font-family: Georgia, 'DejaVu Serif', serif;
   font-style: italic;
   font-weight: 700;
   min-width: 44px;
@@ -924,7 +924,7 @@ kbd {
   border-radius: 3px;
   padding: 0 4px;
   font-size: 11px;
-  font-family: Consolas, monospace;
+  font-family: Consolas, Menlo, 'DejaVu Sans Mono', 'Noto Sans Mono', monospace;
   white-space: nowrap;
 }
 .path {

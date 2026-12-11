@@ -1,10 +1,10 @@
 /**
- * Renders build/icon.svg to build/icon.ico (16–256 px) with Electron itself, so no image tools
+ * Renders build/icon.svg to build/icon.ico (16–256 px) and build/icon.png (1024 px) with Electron itself, so no image tools
  * are needed. Run: npm run icon. The 256 px image is stored as PNG, the smaller ones as 32-bit
  * bitmaps (some Windows code reads only bitmaps at those sizes).
  */
 const { app, BrowserWindow } = require('electron');
-const { readFileSync, writeFileSync } = require('node:fs');
+const { readFileSync, writeFileSync, mkdirSync } = require('node:fs');
 const { join } = require('node:path');
 
 /** A 32-bit icon bitmap: header, BGRA rows bottom-up, then an empty AND mask (alpha is used). */
@@ -37,7 +37,19 @@ app.whenReady().then(async () => {
     let img = await win.webContents.capturePage({ x: 0, y: 0, width: size, height: size });
     if (img.getSize().width !== size) img = img.resize({ width: size, height: size, quality: 'best' });
     pngs.push({ size, data: size >= 256 ? img.toPNG() : dib(img.toBitmap(), size) });
-    if (size === 256) writeFileSync(join(dir, 'icon.png'), img.toPNG());
+  }
+  // icon.png (1024 px) is for macOS (.icns is made from it) and Linux packages.
+  win.setContentSize(1024, 1024);
+  await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<html><body style="margin:0;background:transparent">${svg.replace('<svg ', '<svg width="1024" height="1024" ')}</body></html>`));
+  await new Promise((r) => setTimeout(r, 300));
+  let big = await win.webContents.capturePage({ x: 0, y: 0, width: 1024, height: 1024 });
+  if (big.getSize().width !== 1024) big = big.resize({ width: 1024, height: 1024, quality: 'best' });
+  writeFileSync(join(dir, 'icon.png'), big.toPNG());
+  // build/icons/<n>x<n>.png: electron-builder installs these sizes for Linux (desktops pick the
+  // size they need from hicolor; a lone 1024 px icon is often ignored).
+  mkdirSync(join(dir, 'icons'), { recursive: true });
+  for (const n of [16, 24, 32, 48, 64, 128, 256, 512, 1024]) {
+    writeFileSync(join(dir, 'icons', `${n}x${n}.png`), (n === 1024 ? big : big.resize({ width: n, height: n, quality: 'best' })).toPNG());
   }
   // ICO: header, one 16-byte entry per image, then the PNG data.
   const header = Buffer.alloc(6 + 16 * pngs.length);

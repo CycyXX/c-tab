@@ -6,6 +6,10 @@ directories:
 files:
   - out/**
   - package.json
+# The window icon on Linux (the launcher icon comes from the package).
+extraResources:
+  - from: build/icon.png
+    to: icon.png
 asar: true
 # Lock down the Electron binary: it cannot be used as a plain Node.js runtime or debugged
 # from the command line, and only loads the app's own (integrity-checked) asar archive.
@@ -21,7 +25,8 @@ fileAssociations:
     name: C-Tab Song
     description: C-Tab song
     role: Editor
-# build/icon.ico is made from build/icon.svg by `npm run icon`.
+    mimeType: application/x-ctab
+# build/icon.ico and icon.png are made from build/icon.svg by `npm run icon`.
 win:
   icon: build/icon.ico
   target:
@@ -37,3 +42,31 @@ nsis:
   shortcutName: C-Tab
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
+
+# `npm run dist` builds for the OS it runs on; dist:win / dist:mac / dist:linux pick one.
+linux:
+  syncDesktopName: true
+  icon: build/icons # 16–1024 px PNGs made by `npm run icon`
+  category: Audio
+  synopsis: Tab and notation editor for guitar and bass
+  maintainer: C-Tab <noreply@c-tab.invalid>
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: rpm
+      arch: [x64]
+  artifactName: ${productName}-${version}-${arch}.${ext}
+  desktop:
+    entry:
+      StartupWMClass: c-tab
+      MimeType: application/x-ctab
+mac:
+  icon: build/icon.png
+  category: public.app-category.music
+  identity: null # not signed or notarized: open it with right-click > Open
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  artifactName: ${productName}-${version}-${arch}.${ext}
+  extendInfo:
+    NSMicrophoneUsageDescription: C-Tab listens to your instrument for the tuner.

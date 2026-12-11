@@ -6,6 +6,7 @@ import {
   FIXED_COMMANDS,
   bindingId,
   bindingsFor,
+  displayKeys,
   eventToKeys,
   findBinding,
   setKeymapOverrides,
@@ -441,7 +442,7 @@ export function ShortcutsDialog() {
                 <div key={id} className={`shortcut ${rec ? 'recording' : ''}`}>
                   <span>{e.label}</span>
                   <span className="keys">
-                    {rec ? <kbd>press keys…</kbd> : keys.map((k) => <kbd key={k}>{k}</kbd>)}
+                    {rec ? <kbd>press keys…</kbd> : keys.map((k) => <kbd key={k}>{displayKeys(k)}</kbd>)}
                     <button
                       className="shortcut-change"
                       aria-label={`Change the shortcut of ${e.label}`}

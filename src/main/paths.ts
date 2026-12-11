@@ -7,7 +7,8 @@ import { extname, isAbsolute, normalize } from 'node:path';
  * - Only song, Guitar Pro, audio and SoundFont files are read, and only up to MAX_READ_BYTES.
  * - Network paths (\\server\share\…) are refused unless the user picked them in a dialog or
  *   they came from the recent list or the command line. Opening one makes Windows sign in to
- *   that server, which a song file must not be able to trigger.
+ *   that server, which a song file must not be able to trigger (on Linux and macOS a leading
+ *   // is refused too, which is harmless).
  * - A file is only written with the extension of its kind (no .exe or .lnk into Startup).
  */
 
@@ -41,17 +42,21 @@ export function isNetworkPath(p: string): boolean {
 export class PathPolicy {
   private readonly approved = new Set<string>();
 
-  private static key(p: string) {
-    return normalize(p).toLowerCase();
+  /** Paths compare without case on Windows and macOS, whose file systems ignore it; not on Linux. */
+  constructor(private readonly caseSensitive = process.platform === 'linux') {}
+
+  private key(p: string) {
+    const n = normalize(p);
+    return this.caseSensitive ? n : n.toLowerCase();
   }
 
   /** A path the user chose (dialog, recent list, command line). */
   approve(p: string | null | undefined) {
-    if (p) this.approved.add(PathPolicy.key(p));
+    if (p) this.approved.add(this.key(p));
   }
 
   isApproved(p: string) {
-    return this.approved.has(PathPolicy.key(p));
+    return this.approved.has(this.key(p));
   }
 
   /** Why the path may not be read, or null when it may. */

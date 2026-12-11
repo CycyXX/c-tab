@@ -1,4 +1,4 @@
-/** Converts the keymap's key names to Electron menu accelerators (shown as labels). */
+/** Converts the keymap's key names to Electron menu accelerators (shown as labels; Ctrl is Cmd on macOS). */
 
 const KEY_NAMES: Record<string, string> = {
   ArrowUp: 'Up',
@@ -16,5 +16,5 @@ export function toAccelerator(keys: string): string | undefined {
   const mods = cut < 0 ? [] : keys.slice(0, cut).split('+');
   const key = KEY_NAMES[keys.slice(cut + 1)] ?? keys.slice(cut + 1);
   if (!PLAIN_KEY.test(key) || !mods.every((m) => m === 'Ctrl' || m === 'Shift' || m === 'Alt')) return undefined;
-  return [...mods, key].join('+');
+  return [...mods.map((m) => (m === 'Ctrl' ? 'CmdOrCtrl' : m)), key].join('+');
 }

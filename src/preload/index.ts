@@ -22,6 +22,7 @@ const bridge: CTabBridge = {
     return () => ipcRenderer.removeListener('menu', listener);
   },
   pathForFile: (file) => webUtils.getPathForFile(file),
+  nativeEdit: (cmd) => ipcRenderer.send('edit:native', cmd),
 };
 
 contextBridge.exposeInMainWorld('ctab', bridge);

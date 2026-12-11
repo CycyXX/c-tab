@@ -270,9 +270,34 @@ export function findBinding(keys: string): Binding | undefined {
 /** Commands that may repeat while the key is held down (moving, transposing, zooming). */
 const REPEATABLE = /^(nav\.|edit\.(undo|redo|transpose|octave|delete|deleteBeat|insertBeat)|note\.(longer|shorter|stringUp|stringDown)|view\.(zoom|notation)|play\.(slower|faster))/;
 
+const NATIVE_EDIT: Record<string, 'copy' | 'cut' | 'paste' | 'selectAll' | 'undo' | 'redo'> = {
+  C: 'copy',
+  X: 'cut',
+  V: 'paste',
+  A: 'selectAll',
+  Z: 'undo',
+  'Shift+Z': 'redo',
+};
+
+/**
+ * On macOS the window has no Edit menu roles (they would take Cmd+C/V from the score editor),
+ * so Cmd+C/X/V/A/Z in a text field are passed to the browser's own editing commands.
+ */
+export function nativeEditFor(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, platform: string) {
+  if (platform !== 'darwin' || !e.metaKey || e.ctrlKey || e.altKey) return undefined;
+  return NATIVE_EDIT[(e.shiftKey ? 'Shift+' : '') + e.key.toUpperCase()];
+}
+
 export function handleKeyDown(e: KeyboardEvent) {
   if (getState().dialog) return;
-  if (isTextInput(e.target)) return;
+  if (isTextInput(e.target)) {
+    const edit = nativeEditFor(e, window.ctab?.platform ?? '');
+    if (edit) {
+      e.preventDefault();
+      window.ctab.nativeEdit(edit);
+    }
+    return;
+  }
   if (e.isComposing) return;
   const keys = eventToKeys(e);
   if (!keys) return;
@@ -285,7 +310,13 @@ export function handleKeyDown(e: KeyboardEvent) {
   runCommand(b.command, b.arg);
 }
 
+/** A key combination as shown to the user: "Ctrl" is the Command key on macOS. */
+export function displayKeys(keys: string, platform: string = (typeof window !== 'undefined' && window.ctab?.platform) || ''): string {
+  return platform === 'darwin' ? keys.replace(/^Ctrl\+/, 'Cmd+').replace('Alt+', 'Option+') : keys;
+}
+
 /** Shortcut label for a command (first binding), for menus and tooltips. */
 export function shortcutFor(command: string, arg?: unknown): string | undefined {
-  return BINDINGS.find((b) => b.command === command && (arg === undefined || b.arg === arg))?.keys;
+  const keys = BINDINGS.find((b) => b.command === command && (arg === undefined || b.arg === arg))?.keys;
+  return keys && displayKeys(keys);
 }

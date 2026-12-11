@@ -25,6 +25,8 @@ export interface PdfOptions {
 /** Commands sent from the native menu to the renderer. */
 export type MenuCommand = string;
 
+export type NativeEdit = 'copy' | 'cut' | 'paste' | 'selectAll' | 'undo' | 'redo';
+
 export interface CTabBridge {
   platform: string;
   openFile(kind: FileKind): Promise<OpenedFile | null>;
@@ -42,6 +44,8 @@ export interface CTabBridge {
   setSettings(settings: Record<string, unknown>): Promise<void>;
   onMenu(cb: (cmd: MenuCommand, arg?: unknown) => void): () => void;
   pathForFile(file: File): string;
+  /** The browser's own edit command in the focused field (macOS: Cmd+C/X/V/A/Z in text fields). */
+  nativeEdit(cmd: NativeEdit): void;
 }
 
 declare global {

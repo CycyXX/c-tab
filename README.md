@@ -1,6 +1,6 @@
 # C-Tab
 
-A keyboard-driven tab and notation editor for guitar (6, 7 and 8 strings), bass (4, 5 and 6 strings) and drums, for Windows.
+A keyboard-driven tab and notation editor for guitar (6, 7 and 8 strings), bass (4, 5 and 6 strings) and drums, for Windows, macOS and Linux (one shared code base).
 
 You type fret numbers into the tab and C-Tab writes the standard notation with them. The song plays back with a built-in sound bank, amp, effects and mixer, so you can hear your parts together and compare them with a recording of your band.
 
@@ -20,9 +20,16 @@ You type fret numbers into the tab and C-Tab writes the standard notation with t
 
 ## Install
 
-Build the installer with `npm install` and `npm run dist` (see [Development](#development)), then run `release/C-Tab-Setup-<version>.exe`.
+Build the package for your system with `npm install` and `npm run dist` (see [Development](#development)); it ends up in `release/`. The [GitHub Actions workflow](.github/workflows/build.yml) builds all three on every push and keeps them as artifacts.
 
-The installer adds C-Tab to the Start menu and the desktop, and registers `.ctab` files, so double-clicking a song opens it in C-Tab.
+| System | Package | Install |
+|---|---|---|
+| Windows | `C-Tab-Setup-<version>.exe` | Run it. It adds C-Tab to the Start menu and the desktop. |
+| Fedora and other RPM systems | `C-Tab-<version>-x86_64.rpm` | `sudo dnf install ./release/C-Tab-<version>-x86_64.rpm` |
+| Any Linux | `C-Tab-<version>-x86_64.AppImage` | `chmod +x` it and run it. Needs FUSE 2 (`fuse-libs` on Fedora). |
+| macOS | `C-Tab-<version>-<arch>.dmg` | Drag C-Tab to Applications. The app is not signed: open it the first time with right-click → Open. |
+
+The Windows installer and the Linux RPM register `.ctab` files, so double-clicking a song opens it in C-Tab. On macOS, shortcuts use the Command key where this document says Ctrl.
 
 ## The example song
 
@@ -83,7 +90,7 @@ Each chord name has one diagram per track. The diagrams are listed at the top of
 
 ## Tools
 
-- **Tuner** (Tools → Tuner, Ctrl+Shift+T) listens to the microphone or audio interface and shows the note, how many cents it is off, and which string of the current track (capo included) it is closest to. The reference pitch (A4 = 440 Hz) can be changed. Windows must allow desktop apps to use the microphone (Settings → Privacy & security → Microphone).
+- **Tuner** (Tools → Tuner, Ctrl+Shift+T) listens to the microphone or audio interface and shows the note, how many cents it is off, and which string of the current track (capo included) it is closest to. The reference pitch (A4 = 440 Hz) can be changed. The system must allow C-Tab to use the microphone: Windows (Settings → Privacy & security → Microphone), macOS (System Settings → Privacy & Security → Microphone). On Linux, PipeWire or PulseAudio provides it.
 - **Chord Finder** (Tools menu) shows every playable shape of a chord for the current track's tuning and capo, starting with the chord at the cursor. Double-click a shape to put the chord, its diagram and its notes at the cursor.
 - **Scale Finder** (Tools menu) shows a scale on the fretboard while you write: its notes on every string, the root brighter. It also lists the scales that fit the selected notes (or the whole track), closest fit first. Hide it with the × above the fretboard.
 
@@ -211,20 +218,22 @@ Press **F1** or **?** in the app for the full list. Click **Change** next to a c
 
 C-Tab is an Electron app written in TypeScript with React. [alphaTab](https://www.alphatab.net/) draws the score, plays it and reads Guitar Pro files.
 
+Requirements: Node.js 26 (see `.nvmrc`; `nvm use` or `fnm use` picks it up). On Fedora: `sudo dnf install nodejs26 nodejs26-npm rpm-build libxcrypt-compat` (`rpm-build` and `libxcrypt-compat` are for the .rpm: the packaging tool needs them). Windows and macOS packages are built on those systems (or by the CI workflow); `npm run dist:win`, `dist:mac` and `dist:linux` pick a target explicitly.
+
 ```
 npm install
 npm run dev         # start the app with hot reload
 npm test            # unit tests (vitest)
 npm run typecheck
 npm run build       # build into out/
-npm run dist        # build the Windows installer: release/C-Tab-Setup-<version>.exe
+npm run dist        # build the installer/package for this OS into release/
 ```
 
 The first `dev`, `build` or `dist` downloads the built-in SoundFont (MuseScore_General.sf3, about 40 MB) into `src/renderer/public/sounds/`. It is too large to commit, so it is cached there and checked against a SHA-256 checksum. If the download fails, the app falls back to alphaTab's small Sonivox bank.
 
 | Folder | Contents |
 |---|---|
-| `src/main` | Electron main process: window, menus, file access |
+| `src/main` | Electron main process: window, menus, file access (the only place with per-OS code) |
 | `src/renderer/src/model` | The song model (`types.ts`, saved as `.ctab`), durations, tunings, chords, scales |
 | `src/renderer/src/editor` | Editor commands, undo/redo store, selection, clipboard |
 | `src/renderer/src/engine` | Conversion to and from alphaTab, playback, effects, humanize |

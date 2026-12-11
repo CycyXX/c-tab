@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { paletteEntries, paletteId, searchPalette, type PaletteEntry } from '../../app/palette';
+import { displayKeys } from '../../app/keymap';
 import { runCommand } from '../../app/registry';
 import { Dialog, closeDialog } from './Dialog';
 
@@ -75,7 +76,7 @@ export function CommandPalette() {
             <span className="palette-label">{e.label}</span>
             <span className="keys">
               {e.keys.slice(0, 2).map((k) => (
-                <kbd key={k}>{k}</kbd>
+                <kbd key={k}>{displayKeys(k)}</kbd>
               ))}
             </span>
           </div>

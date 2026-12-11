@@ -13,7 +13,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
   const changed = keymap && typeof keymap === 'object' ? (keymap as Record<string, unknown>) : {};
   const shown = (cmd: string, arg: unknown, fallback?: string) => {
     const id = `${cmd}|${JSON.stringify(arg ?? null)}`;
-    if (!(id in changed)) return fallback;
+    if (!(id in changed)) return fallback ? toAccelerator(fallback.replace(/^CmdOrCtrl/, 'Ctrl')) ?? fallback : fallback;
     const keys = changed[id];
     return Array.isArray(keys) && typeof keys[0] === 'string' ? toAccelerator(keys[0]) : undefined;
   };
@@ -37,8 +37,30 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
     checked,
   });
   const p = view.panels;
+  const mac = process.platform === 'darwin';
 
   const template: MenuItemConstructorOptions[] = [
+    // macOS: the first menu is named after the app and holds About, Preferences and Quit.
+    ...(mac
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' },
+              sep,
+              item('Preferences…', 'app.preferences', 'Ctrl+,'),
+              sep,
+              { role: 'services' },
+              sep,
+              { role: 'hide' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              sep,
+              { role: 'quit' },
+            ],
+          } as MenuItemConstructorOptions,
+        ]
+      : []),
     {
       label: 'File',
       submenu: [
@@ -62,8 +84,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         item('Print…', 'file.print', 'Ctrl+P'),
         sep,
         item('Song Properties…', 'song.properties', 'F5'),
-        sep,
-        { label: 'Exit', role: 'quit' },
+        ...(mac ? [] : [sep, { label: 'Exit', role: 'quit' } as MenuItemConstructorOptions]),
       ],
     },
     {
@@ -86,7 +107,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         sep,
         item('Transpose Up', 'edit.transposeUp', 'Ctrl+Shift+Up'),
         item('Transpose Down', 'edit.transposeDown', 'Ctrl+Shift+Down'),
-        item('Preferences…', 'app.preferences', 'Ctrl+,'),
+        ...(mac ? [] : [item('Preferences…', 'app.preferences', 'Ctrl+,')]),
       ],
     },
     {

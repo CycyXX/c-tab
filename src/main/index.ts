@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, Menu, session } fro
 import { promises as fs, existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, normalize, extname, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import type { FileKind, OpenedFile, PdfOptions, SaveRequest } from '../shared/ipc';
+import type { FileKind, NativeEdit, OpenedFile, PdfOptions, SaveRequest } from '../shared/ipc';
 import { buildMenu } from './menu';
 import { MAX_READ_BYTES, PathPolicy } from './paths';
 
@@ -103,6 +103,8 @@ function createWindow() {
     minHeight: 600,
     title: 'C-Tab',
     backgroundColor: '#1e1f24',
+    // Windows and macOS take the icon from the installed app; on Linux the window sets it.
+    ...(process.platform === 'linux' ? { icon: join(app.isPackaged ? process.resourcesPath : join(here, '../../build'), 'icon.png') } : {}),
     show: false,
     webPreferences: {
       preload: join(here, '../preload/index.cjs'),
@@ -146,7 +148,7 @@ function createWindow() {
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else void win.loadURL('app://ctab/index.html');
 
-  // A song given on the command line (double-click in Explorer) opens once the UI is up.
+  // A song given on the command line (double-click in the file manager) opens once the UI is up.
   const initial = fileArg(process.argv) ?? pendingFile;
   pendingFile = null;
   if (initial) win.webContents.once('did-finish-load', () => setTimeout(() => openInWindow(initial), 500));
@@ -254,6 +256,11 @@ function registerIpc() {
     () => new Promise<boolean>((resolve) => win!.webContents.print({ printBackground: true }, (ok) => resolve(ok))),
   );
 
+  const NATIVE_EDITS: readonly NativeEdit[] = ['copy', 'cut', 'paste', 'selectAll', 'undo', 'redo'];
+  ipcMain.on('edit:native', (e, cmd: NativeEdit) => {
+    if (NATIVE_EDITS.includes(cmd)) e.sender[cmd]();
+  });
+
   ipcMain.on('app:dirty', (_e, d: boolean, title: string) => {
     dirty = d;
     win?.setTitle(title);
@@ -340,6 +347,15 @@ const CSP = [
 let pendingFile: string | null = null;
 
 function start() {
+  // macOS: a song opened from Finder (double-click, Open With, drop on the Dock icon).
+  app.on('open-file', (e, path) => {
+    e.preventDefault();
+    if (!OPENABLE.has(extname(path).toLowerCase()) || !existsSync(path)) return;
+    paths.approve(path);
+    if (win) openInWindow(path);
+    else pendingFile = path;
+  });
+
   app.on('second-instance', (_e, argv, workingDirectory) => {
     const f = fileArg(argv, workingDirectory);
     if (!win) {
