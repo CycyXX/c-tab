@@ -1047,8 +1047,34 @@ export function toggleLineBreak() {
     return;
   }
   const on = !st.song.masterBars[bar].lineBreak;
-  updateMasterBars('Line break', { lineBreak: on }, bar, bar);
+  updateMasterBars('Line break', on ? { lineBreak: true, noBreak: undefined } : { lineBreak: undefined }, bar, bar);
   setState({ status: on ? `Bar ${bar + 1} starts a new line` : `Line break before bar ${bar + 1} removed` });
+}
+
+/**
+ * Shift+Enter: the bar at the cursor stays on the line of the bar before it (or no longer does).
+ * With bars selected, they all stay on one line.
+ */
+export function toggleNoBreak() {
+  const st = s();
+  const r = selectionRange(st);
+  const to = r ? r.end.bar : st.cursor.bar;
+  const from = r && r.end.bar > r.start.bar ? r.start.bar + 1 : to;
+  if (from === 0) {
+    setState({ status: 'The first bar always starts a line' });
+    return;
+  }
+  let on = false;
+  for (let b = from; b <= to; b++) if (!st.song.masterBars[b].noBreak) on = true;
+  updateMasterBars('Keep on line', on ? { noBreak: true, lineBreak: undefined } : { noBreak: undefined }, from, to);
+  const bars = from === to ? `Bar ${to + 1}` : `Bars ${from}–${to + 1}`;
+  setState({
+    status: on
+      ? from === to
+        ? `Bar ${to + 1} stays on the line of bar ${to}`
+        : `${bars} stay on one line`
+      : `${bars} can start a new line again`,
+  });
 }
 
 export function setSection(name: string) {

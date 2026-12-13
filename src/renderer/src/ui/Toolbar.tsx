@@ -183,6 +183,7 @@ export function Palette() {
   const anyPm = !!beat?.notes.some((n) => n.palmMute);
   const anyLr = !!beat?.notes.some((n) => n.letRing);
   const lineBreak = useEditor((s) => !!s.song.masterBars[s.cursor.bar]?.lineBreak);
+  const noBreak = useEditor((s) => !!s.song.masterBars[s.cursor.bar]?.noBreak);
 
   return (
     <div className="palette">
@@ -232,6 +233,7 @@ export function Palette() {
         <Btn label="𝄆" title="Repeat start" command="bar.repeatStart" />
         <Btn label="𝄇" title="Repeat end" command="bar.repeatEnd" />
         <Btn label="↵" title="Line break: this bar starts a new line (Enter)" command="bar.lineBreak" active={lineBreak} />
+        <Btn label="⇥" title="Keep on line: this bar stays on the line of the bar before it; with bars selected, they stay on one line (Shift+Enter)" command="bar.noBreak" active={noBreak} />
         <Btn label="+Bar" title="Insert bar" command="bar.insert" className="text" />
         <Btn label="−Bar" title="Delete bar" command="bar.delete" className="text" />
       </div>

@@ -189,6 +189,7 @@ Press **F1** or **?** in the app for the full list. Click **Change** next to a c
 | Rasgueado (flamenco strumming patterns) | Note menu |
 | Lyrics of the current track (verses; syllables with -, two spaces skip a note) | Ctrl+Shift+L |
 | Line break (the bar starts a new line) | Enter |
+| Keep on line (the bar stays on the line of the bar before it; with bars selected, they stay on one line) | Shift+Enter |
 | Bar, track, song properties | F6, F7, F5 |
 | Copy, cut, paste, paste-insert, repeat | Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Shift+V, Ctrl+D |
 | Undo / redo | Ctrl+Z / Ctrl+Y |

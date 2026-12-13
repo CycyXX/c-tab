@@ -56,6 +56,7 @@ export function BarDialog() {
   const [feel, setFeel] = useState(mb.tripletFeel ?? '');
   const [doubleBar, setDoubleBar] = useState(!!endMb.doubleBar);
   const [lineBreak, setLineBreak] = useState(!!mb.lineBreak);
+  const [noBreak, setNoBreak] = useState(!mb.lineBreak && !!mb.noBreak);
   const isTarget = (d: Direction) => DIRECTIONS.find((x) => x.id === d)?.kind === 'target';
   // Targets (segno, coda, fine) go on the first bar, a jump (D.S. al Coda…) on the last.
   const [targets, setTargets] = useState<Direction[]>((mb.directions ?? []).filter(isTarget));
@@ -89,6 +90,7 @@ export function BarDialog() {
         tempo: from > 0 && tempoChange ? tempo : undefined,
         tempoRamp: tempoChange && ramp,
         lineBreak: from > 0 && lineBreak,
+        noBreak: from > 0 && !lineBreak && noBreak,
       },
       last: {
         repeatEnd: repeatEnd > 1 ? repeatEnd : 0,
@@ -260,7 +262,28 @@ export function BarDialog() {
         </Field>
         <Field label="Layout">
           <label className="check">
-            <input type="checkbox" checked={lineBreak} disabled={from === 0} onChange={(e) => setLineBreak(e.target.checked)} /> start a new line at this bar (Enter)
+            <input
+              type="checkbox"
+              checked={lineBreak}
+              disabled={from === 0}
+              onChange={(e) => {
+                setLineBreak(e.target.checked);
+                if (e.target.checked) setNoBreak(false);
+              }}
+            />{' '}
+            start a new line at this bar (Enter)
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={noBreak}
+              disabled={from === 0}
+              onChange={(e) => {
+                setNoBreak(e.target.checked);
+                if (e.target.checked) setLineBreak(false);
+              }}
+            />{' '}
+            keep this bar on the line of the bar before it (Shift+Enter)
           </label>
         </Field>
       </div>

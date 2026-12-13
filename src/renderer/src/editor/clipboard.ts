@@ -145,8 +145,11 @@ function pasteBars(c0: BarsClip, insert: boolean, at?: number, firstTrack?: numb
       // bar keeps the break of the bar it replaces (none when inserting), so Ctrl+D on a bar
       // that starts a line does not start yet another line.
       if (i === 0) {
-        if (song.masterBars[start]?.lineBreak && !insert) mb.lineBreak = true;
-        else delete mb.lineBreak;
+        const old = insert ? undefined : song.masterBars[start];
+        for (const k of ['lineBreak', 'noBreak'] as const) {
+          if (old?.[k]) mb[k] = true;
+          else delete mb[k];
+        }
       }
       // Bars pasted over keep their own section markers; pasted bars bring none.
       const old = insert ? undefined : song.masterBars[start + i];

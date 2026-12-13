@@ -106,6 +106,7 @@ export const DEFAULT_BINDINGS: Binding[] = [
   { keys: 'Ctrl+Insert', command: 'bar.insert' },
   { keys: 'Ctrl+Shift+Enter', command: 'bar.append' },
   { keys: 'Enter', command: 'bar.lineBreak' },
+  { keys: 'Shift+Enter', command: 'bar.noBreak' },
   { keys: 'Ctrl+Shift+Delete', command: 'bar.delete' },
   { keys: 'Ctrl+Shift+R', command: 'bar.repeatStart' },
   { keys: 'Ctrl+Alt+R', command: 'bar.repeatEnd' },

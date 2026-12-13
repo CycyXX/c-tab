@@ -5,6 +5,8 @@ import { hairpinLevels, tempoRamps } from '../model/expression';
 import { isTieContinuation } from './swell';
 // Plays slides into a note like a grace note, landing on the beat.
 import './slideIn';
+// Bars that stay on the line of the bar before them.
+import { setNoBreaks } from './noBreak';
 
 /** Identifies a beat in our model. beat === -1 marks the placeholder of an empty voice. */
 export interface BeatRef {
@@ -175,9 +177,12 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
   const loudness: [model.Beat, model.DynamicValue][] = [];
 
   const lineBreaks = new Set<number>();
+  const noBreaks = new Set<number>();
   song.masterBars.forEach((mb, i) => {
     if (mb.lineBreak && i > 0) lineBreaks.add(i);
+    else if (mb.noBreak && i > 0) noBreaks.add(i);
   });
+  setNoBreaks(score, noBreaks);
 
   song.tracks.forEach((track, ti) => {
     const t = new model.Track();

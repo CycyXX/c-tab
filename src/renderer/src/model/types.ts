@@ -149,6 +149,8 @@ export interface MasterBar {
   doubleBar?: boolean;
   /** This bar starts a new line (page layout). Ignored on the first bar. */
   lineBreak?: boolean;
+  /** This bar stays on the line of the bar before it (page layout), never with lineBreak. Ignored on the first bar. */
+  noBreak?: boolean;
   /** Segno, coda, fine and the jumps (D.C., D.S. al Coda…); playback follows them. */
   directions?: Direction[];
   /** First bar only: a pickup, as long as its notes (shorter than the time signature). */

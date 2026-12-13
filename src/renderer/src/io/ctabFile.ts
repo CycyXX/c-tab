@@ -94,6 +94,7 @@ function parseMasterBar(v: unknown, index: number): MasterBar {
   if (m.tripletFeel === '8th' || m.tripletFeel === '16th') mb.tripletFeel = m.tripletFeel;
   if (m.doubleBar === true) mb.doubleBar = true;
   if (m.lineBreak === true) mb.lineBreak = true;
+  else if (m.noBreak === true && index > 0) mb.noBreak = true;
   const dirs = arr(m.directions).filter((d): d is Direction => typeof d === 'string' && DIRECTION_IDS.has(d));
   if (dirs.length) mb.directions = [...new Set(dirs)];
   if (index === 0 && m.pickup === true) mb.pickup = true;
