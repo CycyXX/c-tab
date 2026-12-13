@@ -72,7 +72,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
             ? recent.map((p) => ({ label: p.replace(/&/g, '&&'), click: send('file.openPath', p) }))
             : [{ label: '(empty)', enabled: false }],
         },
-        item('Import Guitar Pro…', 'file.importGp', 'Ctrl+I'),
+        item('Import Guitar Pro / TuxGuitar…', 'file.importGp', 'Ctrl+I'),
         sep,
         item('Save', 'file.save', 'Ctrl+S'),
         item('Save As…', 'file.saveAs', 'Ctrl+Shift+S'),

@@ -28,7 +28,11 @@ protocol.registerSchemesAsPrivileged([
 
 const FILTERS: Record<FileKind, Electron.FileFilter[]> = {
   song: [{ name: 'C-Tab Song', extensions: ['ctab'] }],
-  guitarpro: [{ name: 'Guitar Pro', extensions: ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'gtp'] }],
+  guitarpro: [
+    { name: 'Guitar Pro and TuxGuitar', extensions: ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'gtp', 'tg'] },
+    { name: 'Guitar Pro', extensions: ['gp', 'gpx', 'gp5', 'gp4', 'gp3', 'gtp'] },
+    { name: 'TuxGuitar', extensions: ['tg'] },
+  ],
   gp: [{ name: 'Guitar Pro 7/8', extensions: ['gp'] }],
   midi: [{ name: 'MIDI', extensions: ['mid', 'midi'] }],
   text: [{ name: 'Text', extensions: ['txt'] }],
@@ -305,7 +309,7 @@ function registerIpc() {
   });
 }
 
-const OPENABLE = new Set(['.ctab', '.gp', '.gpx', '.gp5', '.gp4', '.gp3', '.gtp']);
+const OPENABLE = new Set(['.ctab', '.gp', '.gpx', '.gp5', '.gp4', '.gp3', '.gtp', '.tg']);
 
 /** The song named on a command line; a relative path counts from the folder C-Tab was started in. */
 function fileArg(argv: string[], cwd = process.cwd()): string | null {

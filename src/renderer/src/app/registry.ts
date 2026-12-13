@@ -47,7 +47,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'file.new': { label: 'New song', group: 'File', run: open({ type: 'new' }) },
   'file.open': { label: 'Open', group: 'File', run: () => void files.fileOpen() },
   'file.openPath': { label: 'Open recent', group: 'File', run: (p) => void files.fileOpenPath(String(p)) },
-  'file.importGp': { label: 'Import Guitar Pro', group: 'File', run: () => void files.importGuitarPro() },
+  'file.importGp': { label: 'Import Guitar Pro / TuxGuitar', group: 'File', run: () => void files.importGuitarPro() },
   'file.save': { label: 'Save', group: 'File', run: () => void files.fileSave() },
   'file.saveAs': { label: 'Save as', group: 'File', run: () => void files.fileSave(true) },
   'file.saveAndClose': { label: 'Save and close', group: 'File', run: () => void files.saveAndClose() },

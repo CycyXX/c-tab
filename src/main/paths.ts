@@ -20,6 +20,7 @@ export const READABLE_EXTENSIONS = new Set([
   '.gp4',
   '.gp3',
   '.gtp',
+  '.tg',
   '.xml',
   '.musicxml',
   '.mp3',

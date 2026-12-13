@@ -8,9 +8,11 @@ describe('file access from the renderer', () => {
   // A network path in the form that counts as absolute on this system.
   const unc = (p: string) => (process.platform === 'win32' ? '\\\\' + p.replace(/\//g, '\\') : '//' + p);
 
-  it('reads songs, Guitar Pro, audio and SoundFont files only', () => {
+  it('reads songs, Guitar Pro, TuxGuitar, audio and SoundFont files only', () => {
     const p = new PathPolicy();
     expect(p.readRefusal(`${abs}song.ctab`)).toBeNull();
+    expect(p.readRefusal(`${abs}tab.gp5`)).toBeNull();
+    expect(p.readRefusal(`${abs}Tab.TG`)).toBeNull();
     expect(p.readRefusal(`${abs}take.MP3`)).toBeNull();
     expect(p.readRefusal(`${abs}bank.sf2`)).toBeNull();
     expect(p.readRefusal(`${abs}secrets.txt`)).toMatch(/not a song/);

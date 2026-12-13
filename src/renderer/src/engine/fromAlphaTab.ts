@@ -256,8 +256,10 @@ function convertBeat(b: model.Beat, track: Track, n: number, drums: boolean, not
     const id = name ? ((name[0].toLowerCase() + name.slice(1)) as Rasgueado) : undefined;
     if (id && RASGUEADO_IDS.includes(id)) beat.rasgueado = id;
   }
-  const trem = b.tremoloSpeed as number | null;
-  if (trem === 8 || trem === 16 || trem === 32) beat.tremolo = trem;
+  // One stroke mark is eighth-note picking, two sixteenths, three 32nds (alphaTab's tremoloSpeed
+  // getter multiplies by the beat's length, so it is only right on quarter notes).
+  const marks = b.tremoloPicking?.marks ?? 0;
+  if (marks >= 1 && marks <= 3) beat.tremolo = (4 << marks) as 8 | 16 | 32;
 
   const placed = notationOnly ? placePitches(track.tuning, b.notes.map((an) => an.realValue), [], 5, 24) : null;
   for (const [ni, an] of b.notes.entries()) {

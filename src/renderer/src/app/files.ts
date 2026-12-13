@@ -9,6 +9,7 @@ import { asciiTab } from '../io/asciiTab';
 import { selectionRange } from '../editor/selection';
 import type { FileKind } from '../../../shared/ipc';
 import { importScoreBytes } from '../engine/fromAlphaTab';
+import { importTuxGuitar } from '../io/tuxGuitarScore';
 
 const bridge = () => window.ctab;
 const decoder = new TextDecoder();
@@ -33,7 +34,7 @@ export function fileNew(tracks?: NewTrackOptions[]): boolean {
 export async function fileOpen() {
   if (!confirmDiscard()) return;
   const f = await bridge().openFile('song');
-  if (f) openBytes(f.path, f.data);
+  if (f) await openBytes(f.path, f.data);
 }
 
 export async function fileOpenPath(path: string) {
@@ -43,18 +44,20 @@ export async function fileOpenPath(path: string) {
     window.alert(`Could not open ${path}`);
     return;
   }
-  openBytes(f.path, f.data);
+  await openBytes(f.path, f.data);
 }
 
-/** Opens .ctab files natively and anything else through the Guitar Pro importer. */
-export function openBytes(path: string, data: Uint8Array) {
+/** Opens .ctab files natively, .tg files through the TuxGuitar importer and anything else through alphaTab's. */
+export async function openBytes(path: string, data: Uint8Array) {
   try {
     if (/\.ctab$/i.test(path)) {
       replaceDocument(parseSong(decoder.decode(data)), path);
       void bridge().addRecentFile(path);
     } else {
       const warnings: string[] = [];
-      const song = importScoreBytes(data, new Settings(), warnings);
+      const song = /\.tg$/i.test(path)
+        ? await importTuxGuitar(data, new Settings(), warnings)
+        : importScoreBytes(data, new Settings(), warnings);
       replaceDocument(song, null);
       setState({ status: `Imported ${path}` });
       if (warnings.length) window.alert(`Imported with changes:\n\n${warnings.join('\n')}`);
@@ -67,7 +70,7 @@ export function openBytes(path: string, data: Uint8Array) {
 export async function importGuitarPro() {
   if (!confirmDiscard()) return;
   const f = await bridge().openFile('guitarpro');
-  if (f) openBytes(f.path, f.data);
+  if (f) await openBytes(f.path, f.data);
 }
 
 let saving = false;

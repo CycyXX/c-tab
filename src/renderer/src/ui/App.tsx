@@ -222,14 +222,14 @@ export function App() {
     const stopAutosave = startAutosave();
     void checkRecovery();
 
-    // Drag & drop of .ctab / Guitar Pro files.
+    // Drag & drop of .ctab, Guitar Pro and TuxGuitar files.
     const onDrop = (e: DragEvent) => {
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
       if (!file) return;
       void file.arrayBuffer().then((buf) => {
         if (isDirty() && !window.confirm('Discard unsaved changes?')) return;
-        openBytes(window.ctab.pathForFile(file) || file.name, new Uint8Array(buf));
+        void openBytes(window.ctab.pathForFile(file) || file.name, new Uint8Array(buf));
       });
     };
     const onDragOver = (e: DragEvent) => e.preventDefault();

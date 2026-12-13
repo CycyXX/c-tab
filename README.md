@@ -16,7 +16,7 @@ You type fret numbers into the tab and C-Tab writes the standard notation with t
 - **Playback and mixer**: volume, pan, amp drive, double-tracking, reverb, delay and EQ per track. Metronome, count-in, loops, a speed trainer and a focus mode for your own part.
 - **Play along with a recording**: attach an mp3/wav/ogg/flac/m4a of your song. It plays in time with the tab and follows the playback speed.
 - **Tools**: tuner, chord finder and scale finder.
-- **Files**: imports Guitar Pro (.gp3 to .gp) and MusicXML, and exports Guitar Pro, MIDI, plain text tab and PDF.
+- **Files**: imports Guitar Pro (.gp3 to .gp), TuxGuitar (.tg) and MusicXML, and exports Guitar Pro, MIDI, plain text tab and PDF.
 
 ## Install
 
@@ -141,7 +141,7 @@ If the band speeds up or slows down, press **Ctrl+T** while playing each time yo
 ## Files
 
 - **`.ctab`** is C-Tab's own format, readable JSON. The song is saved automatically every 30 seconds and offered for recovery after a crash.
-- **Import Guitar Pro** (Ctrl+I): .gp3, .gp4, .gp5, .gpx, .gp and MusicXML.
+- **Import Guitar Pro / TuxGuitar** (Ctrl+I): .gp3, .gp4, .gp5, .gpx, .gp, MusicXML and TuxGuitar's .tg files (the XML format of TuxGuitar 1.6 and later, and the binary one of 1.1 to 1.5; older files need a pass through TuxGuitar first). You can also drop a file on the window or pass it on the command line. TuxGuitar's capo/offset setting becomes the capo; a negative offset (transposition) is not kept.
 - **Export Guitar Pro**: a .gp file for Guitar Pro 7/8 and MuseScore. C-Tab's effects, let ring and the reference recording are not included.
 - **Export MIDI**.
 - **Export Text Tab** (.txt): plain ASCII tab of every track, with the spacing following the rhythm, and the chords and lyrics.
@@ -237,7 +237,7 @@ The first `dev`, `build` or `dist` downloads the built-in SoundFont (MuseScore_G
 | `src/renderer/src/model` | The song model (`types.ts`, saved as `.ctab`), durations, tunings, chords, scales |
 | `src/renderer/src/editor` | Editor commands, undo/redo store, selection, clipboard |
 | `src/renderer/src/engine` | Conversion to and from alphaTab, playback, effects, humanize |
-| `src/renderer/src/io` | `.ctab`, Guitar Pro, MIDI and text tab files |
+| `src/renderer/src/io` | `.ctab`, Guitar Pro, TuxGuitar (`tuxGuitar.ts` reads both .tg formats, `tuxGuitarScore.ts` converts them), MIDI and text tab files |
 | `src/renderer/src/ui` | React components and dialogs |
 | `tests` | Unit tests, including one that opens and exports the example song |
 | `examples` | The example song |
@@ -260,4 +260,5 @@ C-Tab is released under the [MIT License](LICENSE).
 ## Credits
 
 Rendering, playback and Guitar Pro import use [alphaTab](https://www.alphatab.net/) (MPL-2.0).
+The TuxGuitar importer follows the file format of [TuxGuitar](https://github.com/helge17/tuxguitar) (LGPL); it contains no TuxGuitar code.
 The built-in sound bank is MuseScore_General 0.2 (MIT), based on FluidR3 by Frank Wen and FluidR3Mono by Michael Cowgill, adapted by S. Christian Collins. See `src/renderer/public/sounds/MuseScore_General_License.md`.
