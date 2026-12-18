@@ -20,16 +20,65 @@ You type fret numbers into the tab and C-Tab writes the standard notation with t
 
 ## Install
 
-Download the package for your system from the [Releases](../../releases) page, or build it yourself with `npm install` and `npm run dist` (see [Development](#development)); it ends up in `release/`. The [GitHub Actions workflow](.github/workflows/build.yml) builds all three on every push and keeps them as artifacts.
+Download the file for your system from the [latest release](../../releases/latest) and install it as shown below. To build it yourself instead, see [Building from source](#building-from-source).
 
-| System | Package | Install |
-|---|---|---|
-| Windows | `C-Tab-Setup-<version>.exe` | Run it. It adds C-Tab to the Start menu and the desktop. |
-| Fedora and other RPM systems | `C-Tab-<version>-x86_64.rpm` | `sudo dnf install ./release/C-Tab-<version>-x86_64.rpm` |
-| Any Linux | `C-Tab-<version>-x86_64.AppImage` | `chmod +x` it and run it. Needs FUSE 2 (`fuse-libs` on Fedora). |
-| macOS | `C-Tab-<version>-<arch>.dmg` | Drag C-Tab to Applications. The app is not signed: open it the first time with right-click → Open. |
+| System | File |
+|---|---|
+| Windows 10 and 11 (64-bit) | `C-Tab-Setup-<version>.exe` |
+| macOS with Apple silicon (M1 and later) | `C-Tab-<version>-arm64.dmg` |
+| macOS with an Intel processor | `C-Tab-<version>-x64.dmg` |
+| Fedora, RHEL, openSUSE and other RPM systems | `C-Tab-<version>-x86_64.rpm` |
+| Ubuntu, Debian, Arch and any other Linux | `C-Tab-<version>-x86_64.AppImage` |
 
-The Windows installer and the Linux RPM register `.ctab` files, so double-clicking a song opens it in C-Tab. On macOS, shortcuts use the Command key where this document says Ctrl.
+C-Tab is not signed, so Windows and macOS warn you the first time you open it.
+
+### Windows
+
+1. Run `C-Tab-Setup-<version>.exe`.
+2. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**.
+3. Follow the installer. It installs for your user only (no administrator rights needed), lets you pick the folder, and adds C-Tab to the Start menu and the desktop.
+
+Double-clicking a `.ctab` file opens it in C-Tab. To uninstall, use **Settings → Apps → Installed apps → C-Tab**.
+
+### macOS
+
+1. Open the `.dmg` and drag **C-Tab** to **Applications**.
+2. Open C-Tab from Applications. macOS refuses the first time because the app is not signed: open **System Settings → Privacy & Security**, scroll down to the message about C-Tab and click **Open Anyway**. (On macOS 14 and older, right-click the app and choose **Open** instead.)
+3. If macOS says the app "is damaged and can't be opened", remove the download flag in Terminal, then open it again:
+
+   ```
+   xattr -dr com.apple.quarantine /Applications/C-Tab.app
+   ```
+
+The tuner asks for microphone access the first time you use it. On macOS, shortcuts use the Command key where this document says Ctrl. To uninstall, drag C-Tab from Applications to the Trash.
+
+### Linux: RPM (Fedora and others)
+
+```
+sudo dnf install ./C-Tab-<version>-x86_64.rpm
+```
+
+On openSUSE use `sudo zypper install ./C-Tab-<version>-x86_64.rpm`. C-Tab then appears in the applications menu, and `.ctab` files open in it. To uninstall: `sudo dnf remove c-tab`.
+
+### Linux: AppImage (any distribution)
+
+```
+chmod +x C-Tab-<version>-x86_64.AppImage
+./C-Tab-<version>-x86_64.AppImage
+```
+
+AppImages need FUSE 2: `sudo dnf install fuse-libs` on Fedora, `sudo apt install libfuse2t64` on Ubuntu 24.04 and later (`libfuse2` on older versions and Debian). The AppImage does not add C-Tab to the applications menu or register `.ctab` files. To uninstall, delete the file.
+
+### Updating
+
+C-Tab does not update itself. To update, download the new version from the [latest release](../../releases/latest) and install it over the old one, in the same way as above:
+
+- **Windows**: run the new `C-Tab-Setup-<version>.exe`. It replaces the installed version.
+- **macOS**: drag the new C-Tab to Applications and choose **Replace**. macOS may ask you to confirm opening it again (step 2 above).
+- **RPM**: `sudo dnf install ./C-Tab-<new version>-x86_64.rpm` upgrades the installed package.
+- **AppImage**: replace the old file with the new one.
+
+Your settings, recent files, key bindings and the autosaved song are kept: they are stored outside the program, in `%APPDATA%\C-Tab` (Windows), `~/Library/Application Support/C-Tab` (macOS) or `~/.config/C-Tab` (Linux). Your `.ctab` songs are never touched.
 
 ## The example song
 
@@ -221,20 +270,68 @@ Press **F1** or **?** in the app for the full list. Click **Change** next to a c
 
 C-Tab is an Electron app written in TypeScript with React. [alphaTab](https://www.alphatab.net/) draws the score, plays it and reads Guitar Pro files.
 
-Requirements: Node.js 26 (see `.nvmrc`; `nvm use` or `fnm use` picks it up). On Fedora: `sudo dnf install nodejs26 nodejs26-npm rpm-build libxcrypt-compat` (`rpm-build` and `libxcrypt-compat` are for the .rpm: the packaging tool needs them). Windows and macOS packages are built on those systems (or by the CI workflow); `npm run dist:win`, `dist:mac` and `dist:linux` pick a target explicitly.
+### Building from source
+
+`npm run dist` builds the package for the system it runs on, so build the Windows installer on Windows, the DMG on a Mac and the Linux packages on Linux. The first build needs an internet connection: it downloads Electron and the built-in SoundFont.
+
+**1. Install the tools.** You need Git and Node.js 26 (the version in `.nvmrc`; with [nvm](https://github.com/nvm-sh/nvm) or [fnm](https://github.com/Schniz/fnm), `nvm use` or `fnm use` picks it up).
+
+| System | Install |
+|---|---|
+| Windows | [Git for Windows](https://git-scm.com/download/win) and Node.js 26 from [nodejs.org](https://nodejs.org/). Run the commands below in PowerShell. |
+| macOS | `xcode-select --install` (for Git), then Node.js 26 from [nodejs.org](https://nodejs.org/) or with nvm / fnm. |
+| Fedora | `sudo dnf install git nodejs26 nodejs26-npm rpm-build libxcrypt-compat` |
+| Ubuntu, Debian | `sudo apt install git rpm`, then Node.js 26 with nvm or fnm. |
+
+On Linux, `rpm-build` / `rpm` (and `libxcrypt-compat` on Fedora) are needed because `npm run dist` also builds the .rpm.
+
+**2. Get the code and build.**
 
 ```
+git clone https://github.com/CycyXX/c-tab.git
+cd c-tab
 npm install
+npm run dist
+```
+
+**3. Install the package** from the `release/` folder, as described in [Install](#install):
+
+| System | Built files |
+|---|---|
+| Windows | `release\C-Tab-Setup-<version>.exe` |
+| macOS | `release/C-Tab-<version>-arm64.dmg` and `release/C-Tab-<version>-x64.dmg` |
+| Linux | `release/C-Tab-<version>-x86_64.rpm` and `release/C-Tab-<version>-x86_64.AppImage` |
+
+To update a build from source, get the new code and build again, then install the new package over the old one:
+
+```
+git pull
+npm install
+npm run dist
+```
+
+`npm run dist:win`, `dist:mac` and `dist:linux` pick a target explicitly. The [GitHub Actions workflow](.github/workflows/build.yml) builds all three systems on every push and keeps the packages as artifacts of the run.
+
+### Other commands
+
+```
 npm run dev         # start the app with hot reload
 npm test            # unit tests (vitest)
 npm run typecheck
-npm run build       # build into out/
-npm run dist        # build the installer/package for this OS into release/
+npm run build       # build into out/ (without packaging)
 ```
 
 The first `dev`, `build` or `dist` downloads the built-in SoundFont (MuseScore_General.sf3, about 40 MB) into `src/renderer/public/sounds/`. It is too large to commit, so it is cached there and checked against a SHA-256 checksum. If the download fails, the app falls back to alphaTab's small Sonivox bank.
 
-To publish a release, push a tag named after the version in `package.json`: `git tag v0.1.45 && git push origin v0.1.45`. The workflow builds all three systems and attaches the Windows installer, the macOS DMG, the RPM and the AppImage to a GitHub Release with that name. A tag that does not match `package.json` fails.
+### Publishing a release
+
+1. Raise the version: `npm version patch --no-git-tag-version` (this updates `package.json` and `package-lock.json`).
+2. Commit and push.
+3. Push a tag named after the new version, for example `git tag v0.1.46 && git push origin v0.1.46`.
+
+The workflow then builds all three systems and publishes a GitHub Release with that name. It attaches the Windows installer, both macOS DMGs, the RPM and the AppImage, so users can download them from the [Releases](../../releases) page. If the tag does not match the version in `package.json`, the release is not published.
+
+### Code layout
 
 | Folder | Contents |
 |---|---|
@@ -246,6 +343,8 @@ To publish a release, push a tag named after the version in `package.json`: `git
 | `src/renderer/src/ui` | React components and dialogs |
 | `tests` | Unit tests, including one that opens and exports the example song |
 | `examples` | The example song |
+
+### Running from the command line
 
 A song given on the command line opens at startup: `npx electron . "examples/Night Drive.ctab"` (after `npm run build`).
 
