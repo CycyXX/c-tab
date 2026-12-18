@@ -20,7 +20,7 @@ You type fret numbers into the tab and C-Tab writes the standard notation with t
 
 ## Install
 
-Build the package for your system with `npm install` and `npm run dist` (see [Development](#development)); it ends up in `release/`. The [GitHub Actions workflow](.github/workflows/build.yml) builds all three on every push and keeps them as artifacts.
+Download the package for your system from the [Releases](../../releases) page, or build it yourself with `npm install` and `npm run dist` (see [Development](#development)); it ends up in `release/`. The [GitHub Actions workflow](.github/workflows/build.yml) builds all three on every push and keeps them as artifacts.
 
 | System | Package | Install |
 |---|---|---|
@@ -233,6 +233,8 @@ npm run dist        # build the installer/package for this OS into release/
 ```
 
 The first `dev`, `build` or `dist` downloads the built-in SoundFont (MuseScore_General.sf3, about 40 MB) into `src/renderer/public/sounds/`. It is too large to commit, so it is cached there and checked against a SHA-256 checksum. If the download fails, the app falls back to alphaTab's small Sonivox bank.
+
+To publish a release, push a tag named after the version in `package.json`: `git tag v0.1.45 && git push origin v0.1.45`. The workflow builds all three systems and attaches the Windows installer, the macOS DMG, the RPM and the AppImage to a GitHub Release with that name. A tag that does not match `package.json` fails.
 
 | Folder | Contents |
 |---|---|
