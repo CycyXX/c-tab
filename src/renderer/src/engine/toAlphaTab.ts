@@ -5,6 +5,8 @@ import { hairpinLevels, tempoRamps } from '../model/expression';
 import { isTieContinuation } from './swell';
 // Plays slides into a note like a grace note, landing on the beat.
 import './slideIn';
+// Swing: every off-beat note is played late, not only a pair on the beat.
+import './swing';
 // Bars that stay on the line of the bar before them.
 import { setNoBreaks } from './noBreak';
 
@@ -151,6 +153,8 @@ export function toAlphaTab(song: Song, settings: Settings, opts: ConvertOptions 
     if (mb.endings?.length) m.alternateEndings = mb.endings.reduce((acc, n) => acc | (1 << (n - 1)), 0);
     if (mb.tripletFeel === '8th') m.tripletFeel = model.TripletFeel.Triplet8th;
     else if (mb.tripletFeel === '16th') m.tripletFeel = model.TripletFeel.Triplet16th;
+    else if (mb.tripletFeel === 'dotted8th') m.tripletFeel = model.TripletFeel.Dotted8th;
+    else if (mb.tripletFeel === 'dotted16th') m.tripletFeel = model.TripletFeel.Dotted16th;
     if (mb.section) {
       const s = new model.Section();
       s.text = mb.section;

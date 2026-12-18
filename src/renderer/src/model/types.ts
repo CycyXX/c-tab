@@ -145,7 +145,12 @@ export interface MasterBar {
   /** Alternate ending numbers this bar belongs to, e.g. [1] or [2, 3]. */
   endings?: number[];
   section?: string;
-  tripletFeel?: '8th' | '16th';
+  /**
+   * Swing (shuffle): the second note of each pair of eighths or sixteenths is played late,
+   * as a triplet ('8th', '16th': 2:1) or dotted ('dotted8th', 'dotted16th': 3:1). Like the
+   * signatures it carries on to the bars after it until one sets another feel.
+   */
+  tripletFeel?: '8th' | '16th' | 'dotted8th' | 'dotted16th';
   doubleBar?: boolean;
   /** This bar starts a new line (page layout). Ignored on the first bar. */
   lineBreak?: boolean;

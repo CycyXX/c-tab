@@ -1,4 +1,5 @@
 import { midi, model } from '@coderline/alphatab';
+import { playedSpan } from './swing';
 
 /**
  * Makes the generated playback sound less mechanical, the way a player would:
@@ -83,7 +84,8 @@ export function findBeat(bars: model.Bar[], offset: number, key: number): { beat
     for (const voice of bar.voices) {
       for (const beat of voice.beats) {
         if (beat.isRest || beat.isEmpty) continue;
-        if (offset < beat.playbackStart || offset >= beat.playbackStart + Math.max(1, beat.playbackDuration)) continue;
+        const at = playedSpan(beat);
+        if (offset < at.start || offset >= at.start + Math.max(1, at.duration)) continue;
         const note = beat.notes.find((n) => n.calculateRealValue(false, true) === key) ?? null;
         if (note) return { beat, note };
         fallback ??= beat;
@@ -181,7 +183,7 @@ function humanizeGroup(
     if (beat?.pickStroke === model.PickStroke.Up) up = true;
     else if (beat?.pickStroke === model.PickStroke.Down) up = false;
     else {
-      const grid = Math.max(1, Math.min(beat?.playbackDuration ?? beatTicks / 2, beatTicks / 2));
+      const grid = Math.max(1, Math.min(beat ? playedSpan(beat).duration : beatTicks / 2, beatTicks / 2));
       up = offset % grid === 0 && Math.floor(offset / grid) % 2 === 1;
     }
   }

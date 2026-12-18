@@ -100,6 +100,8 @@ export function fromAlphaTab(score: model.Score, warnings: string[] = []): Song 
     if (m.section) mb.section = m.section.text || m.section.marker;
     if (m.tripletFeel === model.TripletFeel.Triplet8th) mb.tripletFeel = '8th';
     else if (m.tripletFeel === model.TripletFeel.Triplet16th) mb.tripletFeel = '16th';
+    else if (m.tripletFeel === model.TripletFeel.Dotted8th) mb.tripletFeel = 'dotted8th';
+    else if (m.tripletFeel === model.TripletFeel.Dotted16th) mb.tripletFeel = 'dotted16th';
     if (m.isDoubleBar) mb.doubleBar = true;
     if (i === 0 && m.isAnacrusis) mb.pickup = true;
     if (m.directions?.size) {

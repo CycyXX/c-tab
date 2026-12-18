@@ -60,8 +60,9 @@ Press **F1** or **?** in the app for every shortcut, or **Ctrl+Shift+P** to find
 - A new note or rest that is longer than the space left in the bar is shortened to the longest length that fits (a whole note after a quarter in 4/4 becomes a dotted half). The length you picked stays for the next bar.
 - A bar that is too short or too long is marked, and the status bar warns you.
 - **+** makes a note longer, but only up to the end of its bar: it takes the next longer value if that fits, otherwise the longest one that does, and the notes after it stay in the bar. Inserting a note (**Insert**) or choosing a longer length with **Ctrl+1–7** pushes the following notes into the next bar, tied across the barline where needed.
-- **F6**, or a double-click on a bar (in the notation or the tab), opens the bar properties: time signature, key, tempo change, repeats, alternate endings, section name, triplet feel and jumps. Time and key changes carry on until the next change.
+- **F6**, or a double-click on a bar (in the notation or the tab), opens the bar properties: time signature, key, tempo change, repeats, alternate endings, section name, swing feel and jumps. Time and key changes and the swing feel carry on until the next change.
 - **Enter** starts a new line at the bar under the cursor; Enter again removes the break. Lines without a break of yours are filled automatically. Breaks are saved with the song and used when printing.
+- **Swing** (blues shuffle): **Alt+S** turns it on from the bar with the cursor (or the first selected bar) and off again. It carries on until a bar that sets another feel. For the strength, or for sixteenths, choose the swing feel in the bar properties (F6) or, for the whole song, in the song properties (F5). *Swing* plays the second note of each pair of eighths as the last third of the beat (2:1); *hard swing* plays it dotted (3:1). Every note on an off-beat moves, also in syncopations and over ties; triplets stay as written. Swing is in the MIDI export, and the Guitar Pro files keep it.
 - Palm mute (**P**) and let ring (**L**) apply to the whole beat, like in Guitar Pro. Other note effects apply to the note under the cursor.
 
 ### Picking notes
@@ -179,6 +180,7 @@ Press **F1** or **?** in the app for the full list. Click **Change** next to a c
 | Delete note / delete beat / insert beat | Del / Ctrl+Del / Insert |
 | Insert bar / append bar / delete bar | Ctrl+Insert / Ctrl+Shift+Enter / Ctrl+Shift+Del |
 | Repeat start / end, section marker | Ctrl+Shift+R / Ctrl+Alt+R, Shift+M |
+| Swing (shuffle) on / off from this bar | Alt+S |
 | Segno, Coda, Fine, D.C. / D.S. jumps, pickup bar | Bar properties (F6) |
 | Gradual tempo change (accel. / rit.) to the next tempo change | Bar properties (F6): "then gradually to" |
 | Fermata | Shift+F |

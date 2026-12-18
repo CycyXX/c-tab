@@ -1,5 +1,6 @@
 import { midi, model } from '@coderline/alphatab';
 import { type BarSpan, findBeat, findSpan } from './humanize';
+import { playedSpan } from './swing';
 
 /**
  * Lets notes ring the way they do on a real guitar: a note keeps sounding after its written
@@ -62,7 +63,7 @@ export function letRingMidi(file: midi.MidiFile, score: model.Score, spans: BarS
     for (const span of spans) {
       for (const staff of track.staves) {
         const bar = staff.bars[span.index];
-        for (const beat of bar?.voices[0]?.beats ?? []) if (beat.isRest) list.push(span.start + beat.playbackStart + shift);
+        for (const beat of bar?.voices[0]?.beats ?? []) if (beat.isRest) list.push(span.start + playedSpan(beat).start + shift);
       }
     }
     rests.set(t, list.sort((a, b) => a - b));

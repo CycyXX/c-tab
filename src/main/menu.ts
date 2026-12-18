@@ -137,6 +137,7 @@ export function buildMenu(win: BrowserWindow, recent: string[], keymap: unknown 
         item('Toggle Double Bar', 'bar.doubleBar'),
         item('Toggle Line Break', 'bar.lineBreak', 'Enter'),
         item('Toggle Keep on Line', 'bar.noBreak', 'Shift+Enter'),
+        item('Swing (Shuffle) On / Off', 'bar.swing', 'Alt+S'),
         item('Section Marker…', 'bar.section', 'Shift+M'),
       ],
     },

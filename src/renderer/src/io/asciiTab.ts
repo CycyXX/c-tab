@@ -4,6 +4,7 @@ import { DIRECTIONS, directionLabel } from '../model/directions';
 import { lyricsByBeat } from '../model/lyrics';
 import { tempoRamps } from '../model/expression';
 import { pitchName } from '../model/pitch';
+import { swingLabel } from '../model/swing';
 import type { Beat, Note, Song, Track } from '../model/types';
 import { shapeText } from '../model/chords';
 
@@ -69,7 +70,7 @@ export function asciiTab(song: Song, opts: AsciiTabOptions = {}): string {
     out.push(title);
     if (m.subtitle) out.push(m.subtitle);
     if (m.tabber) out.push(`Tab by ${m.tabber}`);
-    out.push(`Tempo: ${song.tempo} bpm`, '');
+    out.push(`Tempo: ${song.tempo} bpm${song.masterBars[0].tripletFeel ? `, ${swingLabel(song.masterBars[0].tripletFeel).toLowerCase()}` : ''}`, '');
   }
 
   for (const ti of trackIds) {
@@ -248,7 +249,9 @@ function layoutBar(
   if (sectionText) above[ROW_SECTIONS].push({ col: 0, text: sectionText });
   const prevTempo = b > 0 ? tempoAt(song, b - 1) : song.tempo;
   const ramp = tempoRamps(song).starts.get(b);
+  const prevFeel = b > 0 ? song.masterBars[b - 1].tripletFeel : song.masterBars[0].tripletFeel;
   const tempoText = [
+    mb.tripletFeel !== prevFeel || (firstOfExport && b > 0 && mb.tripletFeel) ? `(${mb.tripletFeel ? swingLabel(mb.tripletFeel).toLowerCase() : 'straight'})` : '',
     mb.tempo && (mb.tempo !== prevTempo || (firstOfExport && b > 0)) ? `(${mb.tempo} bpm)` : '',
     ramp ? (ramp === 'accel' ? 'accel.' : 'rit.') : '',
   ]

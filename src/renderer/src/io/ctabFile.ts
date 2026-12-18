@@ -4,6 +4,7 @@ import { clampCapo, clampInt, clampPitch, clampTempo, clampTimeDen, clampTimeNum
 import { MAX_FRET } from '../model/pitch';
 import type { Bar, Beat, ChordShape, Direction, MasterBar, Note, Rasgueado, ReferenceAudio, Song, Track, TrackKind } from '../model/types';
 import { DIRECTION_IDS } from '../model/directions';
+import { SWING_IDS } from '../model/swing';
 import { MAX_VERSES } from '../model/lyrics';
 import { RASGUEADO_IDS, WHAMMY_RANGE } from '../model/expression';
 
@@ -91,7 +92,7 @@ function parseMasterBar(v: unknown, index: number): MasterBar {
   const endings = arr(m.endings).filter((e): e is number => Number.isInteger(e) && (e as number) >= 1 && (e as number) <= 8);
   if (endings.length) mb.endings = [...new Set(endings)].sort((a, b) => a - b);
   if (typeof m.section === 'string' && m.section) mb.section = m.section;
-  if (m.tripletFeel === '8th' || m.tripletFeel === '16th') mb.tripletFeel = m.tripletFeel;
+  if (typeof m.tripletFeel === 'string' && SWING_IDS.has(m.tripletFeel)) mb.tripletFeel = m.tripletFeel as MasterBar['tripletFeel'];
   if (m.doubleBar === true) mb.doubleBar = true;
   if (m.lineBreak === true) mb.lineBreak = true;
   else if (m.noBreak === true && index > 0) mb.noBreak = true;

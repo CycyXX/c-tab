@@ -20,7 +20,8 @@ import { runtime } from '../../app/runtime';
 import { isHumanizeEnabled, setHumanize } from '../../engine/humanize';
 import { loadBuiltInSoundFont, loadSoundFontBytes } from '../../engine/soundFont';
 import type { NewTrackOptions } from '../../model/factory';
-import type { Bend, BendKind, Dynamic, SongMeta } from '../../model/types';
+import type { Bend, BendKind, Dynamic, MasterBar, SongMeta } from '../../model/types';
+import { SWINGS } from '../../model/swing';
 import { Dialog, Field, closeDialog } from './Dialog';
 
 // ------------------------------------------------------------------------------ New song
@@ -130,8 +131,9 @@ export function SongDialog() {
   const song = getState().song;
   const [meta, setMeta] = useState<SongMeta>({ ...song.meta });
   const [tempo, setTempo] = useState(song.tempo);
+  const [swing, setSwing] = useState<MasterBar['tripletFeel'] | ''>(song.masterBars[0].tripletFeel ?? '');
   return (
-    <Dialog title="Song Properties" onOk={() => cmd.updateMeta(meta, tempo)} wide>
+    <Dialog title="Song Properties" onOk={() => cmd.updateMeta(meta, tempo, swing)} wide>
       <div className="form-grid">
         {META_FIELDS.map(([k, label], i) => (
           <Field key={k} label={label}>
@@ -142,6 +144,16 @@ export function SongDialog() {
           <span className="inline">
             <input type="number" min={20} max={400} value={tempo} onChange={(e) => setTempo(Number(e.target.value))} /> BPM
           </span>
+        </Field>
+        <Field label="Swing">
+          <select value={swing} onChange={(e) => setSwing(e.target.value as MasterBar['tripletFeel'])}>
+            <option value="">Straight</option>
+            {SWINGS.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.label}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Notes">
           <textarea rows={3} value={meta.notes} onChange={(e) => setMeta({ ...meta, notes: e.target.value })} />

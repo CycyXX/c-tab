@@ -4,6 +4,7 @@ import { selectionRange } from '../../editor/selection';
 import { getState } from '../../editor/store';
 import type { Direction, MasterBar } from '../../model/types';
 import { DIRECTIONS } from '../../model/directions';
+import { SWINGS } from '../../model/swing';
 import { Dialog, Field } from './Dialog';
 
 const KEY_NAMES: Record<number, [string, string]> = {
@@ -248,12 +249,18 @@ export function BarDialog() {
             </label>
           </Field>
         )}
-        <Field label="Triplet feel">
-          <select value={feel} onChange={(e) => setFeel(e.target.value as '')}>
-            <option value="">None (straight)</option>
-            <option value="8th">Swing 8ths</option>
-            <option value="16th">Swing 16ths</option>
-          </select>
+        <Field label="Swing feel">
+          <span className="inline">
+            <select value={feel} onChange={(e) => setFeel(e.target.value as '')}>
+              <option value="">Straight</option>
+              {SWINGS.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.label}
+                </option>
+              ))}
+            </select>
+            <span className="hint">carries on until the next change</span>
+          </span>
         </Field>
         <Field label="Bar line">
           <label className="check">

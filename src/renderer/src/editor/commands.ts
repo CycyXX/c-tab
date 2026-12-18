@@ -972,6 +972,14 @@ function patchMasterBars(song: Draft<Song>, before: Song, patchIn: Partial<Maste
       if (patch.den !== undefined) song.masterBars[b].den = patch.den;
     }
   }
+  if ('tripletFeel' in patch) {
+    // Swing carries on until a bar that had another feel.
+    for (let b = to + 1; b < song.masterBars.length; b++) {
+      if (before.masterBars[b].tripletFeel !== old.tripletFeel) break;
+      if (patch.tripletFeel) song.masterBars[b].tripletFeel = patch.tripletFeel;
+      else delete song.masterBars[b].tripletFeel;
+    }
+  }
   if (patch.key !== undefined || patch.minor !== undefined) {
     for (let b = to + 1; b < song.masterBars.length; b++) {
       const prevOld = before.masterBars[b];
@@ -1225,11 +1233,24 @@ export function setStaffView(view: StaffView) {
 // ---------------------------------------------------------------------------------------
 // Song
 
-export function updateMeta(meta: Partial<SongMeta>, tempo?: number) {
+export function updateMeta(meta: Partial<SongMeta>, tempo?: number, swing?: MasterBar['tripletFeel'] | '') {
+  const st = s();
   edit('Song properties', (song) => {
     Object.assign(song.meta, meta);
     if (tempo) song.tempo = clampTempo(tempo, song.tempo);
+    if (swing !== undefined && (swing || undefined) !== st.song.masterBars[0].tripletFeel)
+      patchMasterBars(song, st.song, { tripletFeel: swing || undefined }, 0, 0);
   });
+}
+
+/** Swing on or off, from the bar with the cursor (or the first selected bar) until the feel changes. */
+export function toggleSwing() {
+  const st = s();
+  const r = selectionRange(st);
+  const bar = r ? r.start.bar : st.cursor.bar;
+  const on = !st.song.masterBars[bar].tripletFeel;
+  updateMasterBars('Swing', { tripletFeel: on ? '8th' : undefined }, bar, bar);
+  setState({ status: on ? `Swing 8ths from bar ${bar + 1}` : `Straight from bar ${bar + 1}` });
 }
 
 /** Total length of a voice compared with its bar, used by the status bar. */

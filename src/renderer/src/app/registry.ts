@@ -180,6 +180,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   'bar.doubleBar': { label: 'Double bar line', group: 'Bars', run: cmd.toggleDoubleBar },
   'bar.lineBreak': { label: 'Line break (bar starts a new line)', group: 'Bars', run: cmd.toggleLineBreak },
   'bar.noBreak': { label: 'Keep on line (bar stays on the line of the bar before it)', group: 'Bars', run: cmd.toggleNoBreak },
+  'bar.swing': { label: 'Swing (shuffle) on / off from this bar', group: 'Bars', run: cmd.toggleSwing },
   'bar.section': { label: 'Section marker…', group: 'Bars', run: open({ type: 'text', field: 'section' }) },
 
   // Tracks
