@@ -611,9 +611,10 @@ export function PrintDialog() {
   const [allTracks, setAllTracks] = useState(false);
   const [landscape, setLandscape] = useState(false);
   const [pageSize, setPageSize] = useState<'A4' | 'Letter'>('A4');
+  const [greyscale, setGreyscale] = useState(true);
   const go = (target: 'pdf' | 'printer') => {
     closeDialog();
-    setTimeout(() => void printScore(target, { allTracks, landscape, pageSize }), 50);
+    setTimeout(() => void printScore(target, { allTracks, landscape, pageSize, greyscale }), 50);
   };
   return (
     <Dialog
@@ -645,6 +646,11 @@ export function PrintDialog() {
             <input type="checkbox" checked={landscape} onChange={(e) => setLandscape(e.target.checked)} /> landscape
           </label>
         </span>
+      </Field>
+      <Field label="Color">
+        <label className="check">
+          <input type="checkbox" checked={greyscale} onChange={(e) => setGreyscale(e.target.checked)} /> greyscale
+        </label>
       </Field>
       <p className="hint">Tab / notation follow the current staff view (View menu).</p>
     </Dialog>

@@ -265,13 +265,8 @@ function registerIpc() {
         landscape: options.landscape ?? false,
         pageSize: options.pageSize ?? 'A4',
         printBackground: true,
+        // The page's own CSS (@page) draws the footer in the bottom margin (printPage.ts).
         margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
-        // Page numbers at the bottom of every page, in the margin.
-        displayHeaderFooter: true,
-        headerTemplate: '<div></div>',
-        footerTemplate:
-          '<div style="width:100%;text-align:center;font:9px sans-serif;color:#555">' +
-          '<span class="pageNumber"></span> / <span class="totalPages"></span></div>',
       }),
     );
     await fs.writeFile(r.filePath, pdf);
@@ -288,9 +283,7 @@ function registerIpc() {
               printBackground: true,
               landscape: options?.landscape ?? false,
               pageSize: options?.pageSize ?? 'A4',
-              // Turns on Chromium's header and footer, which number the pages.
-              header: options?.title ?? ' ',
-              footer: ' ',
+              color: !(options?.greyscale ?? true),
             },
             (ok) => resolve(ok),
           ),

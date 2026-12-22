@@ -195,7 +195,7 @@ If the band speeds up or slows down, press **Ctrl+T** while playing each time yo
 - **Export Guitar Pro**: a .gp file for Guitar Pro 7/8 and MuseScore. C-Tab's effects, let ring and the reference recording are not included.
 - **Export MIDI**.
 - **Export Text Tab** (.txt): plain ASCII tab of every track, with the spacing following the rhythm, and the chords and lyrics.
-- **Print / PDF** (Ctrl+P): the current track or all tracks, portrait or landscape.
+- **Print / PDF** (Ctrl+P): the current track or all tracks, A4 or Letter, portrait or landscape, greyscale (the default) or color. Every page has the song and instrument at the bottom left and the page number at the bottom right.
 
 ## Keyboard shortcuts
 

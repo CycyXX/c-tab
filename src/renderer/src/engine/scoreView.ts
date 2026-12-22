@@ -38,6 +38,9 @@ interface Move {
  * Score padding in screen pixels (alphaTab does not scale it): the page layout keeps the
  * sheet's side margins at any zoom, the horizontal layout a small border.
  */
+/** Space under every staff (standard, tab), before the next one. */
+const STAFF_GAP = 24;
+
 const pagePadding = (zoom: number) => [PAGE_MARGIN, PAGE_MARGIN / 2, PAGE_MARGIN, PAGE_MARGIN / 2].map((p) => Math.round(p * zoom));
 const STRIP_PADDING = [24, 24, 24, 24];
 
@@ -163,6 +166,12 @@ export class ScoreView {
         layoutMode: alphaTab.LayoutMode.Page,
         staveProfile: alphaTab.StaveProfile.Default,
         padding: [24, 24, 24, 24],
+        // A gap under every staff: without it, a standard staff with nothing below it (high
+        // notes, rests) almost touches the tab under it. Both settings: alphaTab 1.9 takes a
+        // staff for the last of its system by comparing its index among all staves with the
+        // number of tracks, so in a one-track score the standard staff counts as the last.
+        notationStaffPaddingBottom: STAFF_GAP,
+        lastNotationStaffPaddingBottom: STAFF_GAP,
       },
       notation: {
         // Stems and beams under the tab when standard notation is hidden, so the rhythm shows.
@@ -406,9 +415,10 @@ export class ScoreView {
   }
 
   private printResolve: (() => void) | null = null;
+  private barNumberColor: alphaTab.model.Color | null = null;
 
   /** Renders every page at print size, without lazy loading. Resolves when painted. */
-  renderForPrint(song: Song, tracks: number[], widthPx: number, scale: number): Promise<void> {
+  renderForPrint(song: Song, tracks: number[], widthPx: number, scale: number, greyscale = false): Promise<void> {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.pending = null;
@@ -418,6 +428,9 @@ export class ScoreView {
     s.display.padding = STRIP_PADDING;
     s.display.scale = scale;
     s.player.enableCursor = false;
+    // The bar numbers are the only color in the score.
+    this.barNumberColor = s.display.resources.barNumberColor;
+    if (greyscale) s.display.resources.barNumberColor = new alphaTab.model.Color(90, 90, 90);
     this.lastOptionsKey = 'print';
     this.overlay.innerHTML = '';
     // The printer makes the pages: the blocks flow from one to the next (see styles.css).
@@ -437,6 +450,7 @@ export class ScoreView {
     const s = this.api.settings;
     s.core.enableLazyLoading = true;
     s.player.enableCursor = true;
+    if (this.barNumberColor) s.display.resources.barNumberColor = this.barNumberColor;
     this.printing = false;
     this.host.style.width = '';
     this.lastOptionsKey = '';

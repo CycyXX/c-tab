@@ -21,8 +21,8 @@ export interface SaveRequest {
 export interface PageOptions {
   landscape?: boolean;
   pageSize?: 'A4' | 'Letter';
-  /** Page header when printing (the song's title). */
-  title?: string;
+  /** Printer set to greyscale (the printer only). */
+  greyscale?: boolean;
 }
 
 /** Commands sent from the native menu to the renderer. */
