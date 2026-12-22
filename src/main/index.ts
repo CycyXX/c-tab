@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, Menu, session } fro
 import { promises as fs, existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, normalize, extname, resolve, sep } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import type { FileKind, NativeEdit, OpenedFile, PdfOptions, SaveRequest } from '../shared/ipc';
+import type { FileKind, NativeEdit, OpenedFile, PageOptions, SaveRequest } from '../shared/ipc';
 import { buildMenu } from './menu';
 import { MAX_READ_BYTES, PathPolicy } from './paths';
 
@@ -99,6 +99,21 @@ async function readOpened(path: string): Promise<OpenedFile> {
   return { path, name: basename(path), data: new Uint8Array(buf) };
 }
 
+const WINDOW_BACKGROUND = '#1e1f24';
+
+/**
+ * Prints with a white window background: Chromium paints the window's background into the
+ * page margins, which gave every printed or exported page a dark frame.
+ */
+async function onWhitePaper<T>(w: BrowserWindow, run: () => Promise<T>): Promise<T> {
+  w.setBackgroundColor('#ffffff');
+  try {
+    return await run();
+  } finally {
+    w.setBackgroundColor(WINDOW_BACKGROUND);
+  }
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1400,
@@ -106,7 +121,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'C-Tab',
-    backgroundColor: '#1e1f24',
+    backgroundColor: WINDOW_BACKGROUND,
     // Windows and macOS take the icon from the installed app; on Linux the window sets it.
     ...(process.platform === 'linux' ? { icon: join(app.isPackaged ? process.resourcesPath : join(here, '../../build'), 'icon.png') } : {}),
     show: false,
@@ -239,25 +254,48 @@ function registerIpc() {
     return path;
   });
 
-  ipcMain.handle('file:pdf', async (_e, options: PdfOptions, suggestedName: string) => {
+  ipcMain.handle('file:pdf', async (_e, options: PageOptions, suggestedName: string) => {
     // CTAB_PDF_OUT: automation hook that skips the save dialog.
     const r = !app.isPackaged && process.env.CTAB_PDF_OUT
       ? { canceled: false, filePath: process.env.CTAB_PDF_OUT }
       : await dialog.showSaveDialog(win!, { defaultPath: suggestedName, filters: FILTERS.pdf });
     if (r.canceled || !r.filePath) return null;
-    const pdf = await win!.webContents.printToPDF({
-      landscape: options.landscape ?? false,
-      pageSize: options.pageSize ?? 'A4',
-      printBackground: true,
-      margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
-    });
+    const pdf = await onWhitePaper(win!, () =>
+      win!.webContents.printToPDF({
+        landscape: options.landscape ?? false,
+        pageSize: options.pageSize ?? 'A4',
+        printBackground: true,
+        margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
+        // Page numbers at the bottom of every page, in the margin.
+        displayHeaderFooter: true,
+        headerTemplate: '<div></div>',
+        footerTemplate:
+          '<div style="width:100%;text-align:center;font:9px sans-serif;color:#555">' +
+          '<span class="pageNumber"></span> / <span class="totalPages"></span></div>',
+      }),
+    );
     await fs.writeFile(r.filePath, pdf);
     return r.filePath;
   });
 
-  ipcMain.handle(
-    'file:print',
-    () => new Promise<boolean>((resolve) => win!.webContents.print({ printBackground: true }, (ok) => resolve(ok))),
+  ipcMain.handle('file:print', (_e, options: PageOptions) =>
+    onWhitePaper(
+      win!,
+      () =>
+        new Promise<boolean>((resolve) =>
+          win!.webContents.print(
+            {
+              printBackground: true,
+              landscape: options?.landscape ?? false,
+              pageSize: options?.pageSize ?? 'A4',
+              // Turns on Chromium's header and footer, which number the pages.
+              header: options?.title ?? ' ',
+              footer: ' ',
+            },
+            (ok) => resolve(ok),
+          ),
+        ),
+    ),
   );
 
   const NATIVE_EDITS: readonly NativeEdit[] = ['copy', 'cut', 'paste', 'selectAll', 'undo', 'redo'];

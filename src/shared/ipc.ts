@@ -17,9 +17,12 @@ export interface SaveRequest {
   data: Uint8Array | string;
 }
 
-export interface PdfOptions {
+/** Paper for the PDF export and the printer. */
+export interface PageOptions {
   landscape?: boolean;
   pageSize?: 'A4' | 'Letter';
+  /** Page header when printing (the song's title). */
+  title?: string;
 }
 
 /** Commands sent from the native menu to the renderer. */
@@ -32,8 +35,8 @@ export interface CTabBridge {
   openFile(kind: FileKind): Promise<OpenedFile | null>;
   readFile(path: string): Promise<OpenedFile | null>;
   saveFile(req: SaveRequest): Promise<string | null>;
-  printToPdf(options: PdfOptions, suggestedName: string): Promise<string | null>;
-  print(): Promise<boolean>;
+  printToPdf(options: PageOptions, suggestedName: string): Promise<string | null>;
+  print(options: PageOptions): Promise<boolean>;
   setDirty(dirty: boolean, title: string): void;
   closeNow(): void;
   writeAutosave(json: string | null): Promise<void>;

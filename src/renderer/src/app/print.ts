@@ -36,7 +36,7 @@ export async function printScore(target: 'pdf' | 'printer', opts: PrintOptions) 
       );
       if (path) setState({ status: `Exported ${path}` });
     } else {
-      await window.ctab.print();
+      await window.ctab.print({ landscape: opts.landscape, pageSize: opts.pageSize, title: st.song.meta.title || undefined });
     }
   } finally {
     document.body.classList.remove('printing', 'landscape', 'portrait');
